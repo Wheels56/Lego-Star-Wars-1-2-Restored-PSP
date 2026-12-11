@@ -66,6 +66,7 @@ def door_unlink(ter, gsc):
     @0x16, ..}; an entry is matched exactly by its door instance's position + instance number.
     Returns (new ter, number disabled)."""
     import os
+    if os.environ.get('LSW1_KEEP_DOOR_TER'): return ter, 0      # experiment: keep the door platforms
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from nu20 import chunks
     c = {t: (p, s) for t, p, s in chunks(gsc)[0]}
