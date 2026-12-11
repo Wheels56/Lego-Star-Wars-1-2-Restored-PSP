@@ -118,3 +118,6 @@ build/
 
 /work/handoff/
 /tools/venv-mac/
+# Mac: developer tree linked in from the build folder (symlinks are not matched by the folder patterns above)
+/work/inject/in
+/work/inject/out*

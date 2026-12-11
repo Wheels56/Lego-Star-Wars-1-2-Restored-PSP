@@ -17,6 +17,7 @@
 extern int  GAMED1_special_find(u32 scene, u32 *handle, const char *name, int warn);
 extern float *GAMEK_special_mtx(u32 *h);
 extern char GAMEX_scene_load[];                           /* 0x31650: scene (u32 *pool, end, path) */
+extern char GAMEX_scene_free[];                           /* 0x306a4: (scene) unlinks its groups from the draw list, frees it */
 extern char GAMES_kit_draw[];                             /* 0x14ad68: (f12 x, y, z, size, f16 size of a piece not yet on, f17 shake, a0 pieces, a1 results) */
 extern char GAMES_text[], GAMEI_meter[];                  /* 0xc76a8; 0x13f444 */
 extern float GAMEI_sin(int angle);
@@ -42,6 +43,7 @@ static const char *const dir_name[SUPERKIT] = {           /* chars\minikits, in 
 static const char axes[6][5] = { "NegX", "PosX", "NegY", "PosY", "NegZ", "PosZ" };
 
 static u32 sk[3];                                         /* superkit: scene, pieces, how many */
+static u32 sk_area;                                       /* the status area whose pool holds the superkit scene */
 static s32 sk_before, sk_after, sk_on;
 static float sk_fly;
 
@@ -99,7 +101,7 @@ void lsw1_kit_load(u32 *regs)
 {
     u32 *kit = (u32 *)regs[4], *pool = (u32 *)regs[6], end = *(volatile u32 *)regs[7]; u8 *p = 0;
     int row = lsw1_flow_is_lsw1((int)regs[5]) ? row_of_level((int)regs[5]) : -1;
-    sk[0] = sk[1] = sk[2] = 0; loading = row;
+    sk[0] = sk[1] = sk[2] = 0; loading = row; sk_area = (u32)kit - 0x158;
     if (row < 0) return;                                  /* LSW2's levels: the game's own loader */
     kit[0] = load(pool, end, dir_name[row]);
     kit[1] = 0; *((volatile u8 *)kit + 8) = 0; *((volatile u8 *)kit + 9) = 0xff;
@@ -111,6 +113,19 @@ void lsw1_kit_load(u32 *regs)
         sk[1] = (u32)p;
     }
     regs[W_SKIP] = 1;
+}
+/* wrap of the area unload's kit free 0x127ff0 `jal 0x1deb88`(area). The superkit scene is loaded with the scene loader 0x31650,
+ * which links its material groups into the engine's draw list (0x23b8c0+0x510); nothing in the game knows about it, so it
+ * stayed linked after the area pool was cleared (0x128294 memset) and the next frame's list walk 0x13124 read the cleared
+ * nodes: a read of address 0 at 0x355c0 on the way from an LSW1 status screen to the Diner / next chapter (seen on macOS
+ * PPSSPP, where bad reads are not skipped; a real PSP would crash too). Free it with the area that holds it. */
+void lsw1_kit_unload(u32 *regs)
+{
+    bh_args a = BH_ARGS0; bh_ret r;
+    if (!sk[0] || regs[4] != sk_area) return;
+    a.i[0] = sk[0];
+    bh_call(GAMEX_scene_free, &a, &r);
+    sk[0] = sk[1] = sk[2] = 0; sk_area = 0;
 }
 void lsw1_kit_pieces(u32 *regs)
 {

@@ -12,3 +12,4 @@ GAMEX_sound             0x0009c9fc
 GAMEX_lights_dir        0x000357cc   # (dir0, col0, dir1, col1, dir2, col2)
 GAMEX_lights_amb        0x00035748   # (ambient)
 GAMEX_scene_load        0x00031650   # scene(u32 *cur, end, path)
+GAMEX_scene_free        0x000306a4   # (scene): unlinks its material groups from the draw list 0x23b8c0+0x510 (0x11ee8), frees it

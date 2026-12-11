@@ -19,6 +19,7 @@ Fast.wait_until = lambda self, pred, timeout=30.0, poll=0.05, desc="condition", 
 
 GAME = os.environ.get('LT_GAME') or os.path.join(ROOT, 'work', 'testgame', 'LSW2_LSW1_levels')   # LT_GAME: test another game folder / ISO (the installer's output)
 EXE = os.path.join(ROOT, 'PPSSPP', 'PPSSPPWindows64.exe')
+if fast.MAC: EXE = fast.MAC_EXE      # macOS: windowless and unthrottled (tools/harness/fast.py)
 SHOTS = os.path.join(HERE, 'shots'); os.makedirs(SHOTS, exist_ok=True)
 CUR_AREA, NEXT_LEVEL = 0x0025c4a0, 0x0025c420
 HUB, MOS_A, MOS_D, DINER = 176, 20, 23, 59
@@ -39,6 +40,7 @@ def pos(f):
     return [round(v, 3) for v in (f.read_f32(p + 0x6c), f.read_f32(p + 0x70), f.read_f32(p + 0x74))]
 
 def shot(f, name):
+    if fast.MAC: return None      # headless on macOS: no pictures
     for k in range(3):
         try: return f.shot(os.path.join(SHOTS, name + '.png'), width=None, method='window')
         except Exception as e: print('shot %s failed (%s)' % (name, e), flush=True); time.sleep(1)

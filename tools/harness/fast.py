@@ -35,12 +35,20 @@ TICKS_PER_FRAME = 222_000_000 / 60                      # PSP CPU ticks (222 MHz
 CMD_SAVE_STATE, CMD_LOAD_STATE, CMD_SLOT0 = 40034, 40035, 45000
 UNTHROTTLE_POS = (0.432, 0.928)   # invisible on-screen fast-forward button, fraction of client size
 
-_user32 = ctypes.windll.user32
-_gdi32 = ctypes.windll.gdi32
-try:
-    _user32.SetProcessDPIAware()
-except Exception:
-    pass
+MAC = sys.platform == "darwin"
+# macOS: the windowless PPSSPP 1.20.4 built from source with tools/ppsspp/ppsspp_1.20.4_lsw.patch (--memstick, --strict-mem, debugger pause race).
+# It runs unthrottled, starts with the CPU stopped (resumed in launch) and has no window, menu or screenshot.
+MAC_EXE = os.environ.get("PPSSPP_HEADLESS") or os.path.expanduser("~/dev/ppsspp-1.20.4/build/PPSSPPHeadless")
+MAC_MS = os.path.join(ROOT, "work", "testgame", "_memstick")     # one memory stick per port (git-ignored folder)
+if MAC:
+    _user32 = _gdi32 = None
+else:
+    _user32 = ctypes.windll.user32
+    _gdi32 = ctypes.windll.gdi32
+    try:
+        _user32.SetProcessDPIAware()
+    except Exception:
+        pass
 
 
 class HarnessError(RuntimeError):
@@ -111,6 +119,8 @@ class Fast:
     @classmethod
     def launch(cls, game=None, port=DEFAULT_PORT, state=None, timeout=60, exe=None, ini="pfast.ini"):
         """Start a private instance (PPSSPP_fast copy).  state= name of a saved state to boot straight into."""
+        if MAC:
+            return cls._launch_mac(game, port, state, timeout, exe)
         exe = exe or next(p for p in (os.path.join(FAST_DIR, "PPSSPPFast64.exe"),
                                       os.path.join(FAST_DIR, "PPSSPPWindows64.exe")) if os.path.exists(p))
         args = [exe, "--appendconfig=" + os.path.join(HDIR, ini), "--windowed"]
@@ -143,9 +153,52 @@ class Fast:
         self.boot_seconds = time.time() - t0
         return self
 
+    @classmethod
+    def _launch_mac(cls, game, port, state, timeout, exe):
+        """Headless instance: own debugger port and memory stick; strict memory (a bad access stops the CPU with its pc,
+        PPSSPP has no fault handler on Apple Silicon, so with fast memory the whole emulator would crash instead)."""
+        exe = exe if exe and os.path.exists(exe) and "Headless" in os.path.basename(exe) else MAC_EXE
+        ms = os.path.join(MAC_MS, str(port)); os.makedirs(ms, exist_ok=True)
+        args = [exe, game or DEFAULT_GAME, f"--debugger={port}", "--graphics=" + os.environ.get("PPSSPP_GRAPHICS", "software"),
+                "--memstick=" + ms, "--timeout=" + os.environ.get("PPSSPP_TIMEOUT", "86400")]
+        if not os.environ.get("PPSSPP_LOOSE_MEM"):
+            args.append("--strict-mem")
+        if os.environ.get("PPSSPP_LOG"):                        # full emulator log into <memstick>/headless.log
+            args.append("-l")
+        if os.environ.get("PPSSPP_CPU") in ("ir", "interp"):    # the JIT does not check stack-pointer accesses even then
+            args.append("--ir" if os.environ["PPSSPP_CPU"] == "ir" else "-i")
+        if state:
+            args.append("--state=" + state_path(state))
+        t0 = time.time()
+        log = open(os.path.join(ms, "headless.log"), "w")
+        proc = subprocess.Popen(args, stdout=log, stderr=subprocess.STDOUT); killmine.own(proc.pid)
+        end = t0 + timeout
+        while time.time() < end:
+            if proc.poll() is not None:
+                raise HarnessError("PPSSPP exited during launch")
+            try:
+                s = socket.create_connection(("127.0.0.1", port), 0.2); s.close(); break
+            except OSError:
+                time.sleep(0.05)
+        else:
+            raise Timeout("debugger port did not open")
+        self = cls(port=port, pid=proc.pid, proc=proc, memstick=ms)
+        self.fast_ok, self.fast_on = True, True       # always unthrottled
+        if os.path.exists(SYMBOLS):
+            os.makedirs(STATES, exist_ok=True)
+            snap = os.path.join(STATES, f"_launch_{port}.symbols"); shutil.copyfile(SYMBOLS, snap); self._sym = snap
+        self._send("cpu.resume", {})                  # headless starts stopped; its answer is a ticketless cpu.resume event
+        self.boot_seconds = time.time() - t0
+        return self
+
     def alive(self):
         if self.proc is not None:
             return self.proc.poll() is None
+        if self.pid and MAC:
+            try:
+                os.kill(self.pid, 0); return True
+            except OSError:
+                return False
         if self.pid:
             h = ctypes.windll.kernel32.OpenProcess(0x100000, False, self.pid)  # SYNCHRONIZE
             if not h:
@@ -157,7 +210,12 @@ class Fast:
 
     def kill(self):
         """Close only an instance we own (never call this on someone else's client)."""
-        if self.pid:
+        if self.pid and MAC:
+            try:
+                os.kill(self.pid, 9)
+            except OSError:
+                pass
+        elif self.pid:
             subprocess.run(["taskkill", "/PID", str(self.pid), "/F"], capture_output=True)
 
     # ---------------------------------------------------------------- RPC
@@ -242,6 +300,8 @@ class Fast:
 
     def started_at(self):
         """Wall-clock start time of the emulator process (None if unknown)."""
+        if MAC:
+            return killmine.start_time(self.pid)
         try:
             import win32api, win32con, win32process, pywintypes
             h = win32api.OpenProcess(win32con.PROCESS_QUERY_LIMITED_INFORMATION, False, self.pid)
@@ -500,7 +560,9 @@ class Fast:
         Default comes from self.shot_method ('auto'; scenarios --dry use 'window' = strictly read-only)."""
         method = method or self.shot_method
         from PIL import Image
-        if method == "internal" or (method == "auto" and self._win_ok is False
+        if MAC:      # headless: PPSSPP's frame read-back needs the windowed render loop; proof comes from memory anyway
+            raise HarnessError("no screenshots from the headless emulator (macOS)")
+        elif method == "internal" or (method == "auto" and self._win_ok is False
                                     and time.time() - self._win_checked < 60):
             im = self.capture_internal()
         elif method == "window" or (method == "auto" and self._win_ok):
@@ -526,6 +588,8 @@ class Fast:
 
     # ---------------------------------------------------------------- menu commands / save states
     def command(self, cmd_id):
+        if MAC:
+            raise HarnessError("window menu commands do not exist on macOS (headless)")
         """Trigger a PPSSPP menu command (WM_COMMAND), no focus needed."""
         _user32.PostMessageW(self.hwnd, 0x0111, cmd_id, 0)
 
@@ -583,6 +647,8 @@ class Fast:
         without focus, so pfast.ini enables PPSSPP's invisible (opacity 0) on-screen 'unthrottle' touch
         button and we press it with WM_LBUTTONDOWN/UP posted to the window (no focus needed).
         Verified by measuring the emulated-ticks rate on first use; self.fast_ok records the result."""
+        if MAC:      # the headless emulator is always unthrottled
+            return True
         class RECT(ctypes.Structure):
             _fields_ = [("l", ctypes.c_long), ("t", ctypes.c_long), ("r", ctypes.c_long), ("b", ctypes.c_long)]
         r = RECT()
@@ -620,6 +686,8 @@ def build_stamp(game=DEFAULT_GAME):
 
 
 def exe_of_pid(pid):
+    if MAC:
+        return None      # the Mac instances get their memory stick from launch
     h = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)   # PROCESS_QUERY_LIMITED_INFORMATION
     if not h:
         return None
@@ -633,6 +701,9 @@ def exe_of_pid(pid):
 
 
 def pid_of_port(port):
+    if MAC:
+        out = subprocess.run(["lsof", "-nP", "-t", f"-iTCP:{port}", "-sTCP:LISTEN"], capture_output=True, text=True).stdout.split()
+        return int(out[0]) if out else None
     out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True).stdout
     for line in out.splitlines():
         p = line.split()

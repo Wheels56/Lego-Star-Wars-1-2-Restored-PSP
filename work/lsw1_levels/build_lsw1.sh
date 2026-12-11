@@ -34,7 +34,7 @@ mkdir -p $OUT/gen
 cat $SRC/game_syms_all.txt $FR/game_syms_fr.txt > $OUT/game_syms_all.txt
 for f in $L1/src/game_syms_*.txt; do [ -f "$f" ] && cat "$f" >> $OUT/game_syms_all.txt; done
 if [ -f $L1/src/syms_drop.txt ]; then
-  grep -v -E "^($(grep -v '^#' $L1/src/syms_drop.txt | awk 'NF{print $1}' | paste -sd'|'))[[:space:]]" $OUT/game_syms_all.txt > $OUT/game_syms_lsw1.txt
+  grep -v -E "^($(grep -v '^#' $L1/src/syms_drop.txt | awk 'NF{print $1}' | paste -sd'|' -))[[:space:]]" $OUT/game_syms_all.txt > $OUT/game_syms_lsw1.txt
 else cp $OUT/game_syms_all.txt $OUT/game_syms_lsw1.txt; fi
 for g in $L1/tools/gen_*.py; do [ -f "$g" ] && python $g work/inject/in/BOOT.BIN $OUT; done
 MOVES=""

@@ -875,7 +875,8 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
     B.label('t58'); B.raw(bytes(n58)); hptr(0x58, 't58')
     B.label('t5c'); B.raw(bytes(n58)); hptr(0x5c, 't5c')
     # one byte per LOGICAL instance; TT's static chain instances carry bit 3 as well (13 = 5 | 8 in blockaderunner_d)
-    B.label('t48'); B.raw(bytes((4 if linsts[li]['flags'] & 0x20 else (7 if os.environ.get('GEN_CLIP', '1') == '1' else 5)) | (8 if 'lod_thr' in insts[ent_first[li]] and not linsts[li]['flags'] & 0x20 else 0) for li in range(nlog)))   # bit 1: the engine's guard-band clipper (emit.encode_mesh); B.align(16)
+    B.label('t48'); B.raw(bytes((4 if linsts[li]['flags'] & 0x20 else (7 if os.environ.get('GEN_CLIP', '1') == '1' else 5)) | (8 if 'lod_thr' in insts[ent_first[li]] and not linsts[li]['flags'] & 0x20 else 0) for li in range(nlog)))   # bit 1: the engine's guard-band clipper (emit.encode_mesh)
+    B.align(16)   # was inside the comment above: every later table (material structs, matptrs +0x54) sat on an odd address when nlog % 4 != 0
     hptr(0x48, 't48')
 
     # ---------------- per-material structs ----------------
