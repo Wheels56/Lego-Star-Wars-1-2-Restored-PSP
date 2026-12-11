@@ -40,7 +40,7 @@ def pos(f):
     return [round(v, 3) for v in (f.read_f32(p + 0x6c), f.read_f32(p + 0x70), f.read_f32(p + 0x74))]
 
 def shot(f, name):
-    if fast.MAC: return None      # headless on macOS: no pictures
+    if fast.MAC and not os.environ.get('PPSSPP_WINDOW'): return None      # headless on macOS: no pictures
     for k in range(3):
         try: return f.shot(os.path.join(SHOTS, name + '.png'), width=None, method='window')
         except Exception as e: print('shot %s failed (%s)' % (name, e), flush=True); time.sleep(1)

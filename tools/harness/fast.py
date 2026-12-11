@@ -40,6 +40,9 @@ MAC = sys.platform == "darwin"
 # It runs unthrottled, starts with the CPU stopped (resumed in launch) and has no window, menu or screenshot.
 MAC_EXE = os.environ.get("PPSSPP_HEADLESS") or os.path.expanduser("~/dev/ppsspp-1.20.4/build/PPSSPPHeadless")
 MAC_MS = os.path.join(ROOT, "work", "testgame", "_memstick")     # one memory stick per port (git-ignored folder)
+# PPSSPP_WINDOW=1: the windowed PPSSPPSDL (the renderer players use: Vulkan on Metal), normal speed, with a private HOME so
+# its settings and saves (HOME/.config/ppsspp) are the test's own; settings from PPSSPP_INI (default build/test/pmac.ini).
+MAC_SDL = os.environ.get("PPSSPP_SDL") or os.path.expanduser("~/dev/ppsspp-1.20.4/build/PPSSPPSDL.app/Contents/MacOS/PPSSPPSDL")
 if MAC:
     _user32 = _gdi32 = None
 else:
@@ -157,8 +160,10 @@ class Fast:
     def _launch_mac(cls, game, port, state, timeout, exe):
         """Headless instance: own debugger port and memory stick; strict memory (a bad access stops the CPU with its pc,
         PPSSPP has no fault handler on Apple Silicon, so with fast memory the whole emulator would crash instead)."""
-        exe = exe if exe and os.path.exists(exe) and "Headless" in os.path.basename(exe) else MAC_EXE
         ms = os.path.join(MAC_MS, str(port)); os.makedirs(ms, exist_ok=True)
+        if os.environ.get("PPSSPP_WINDOW"):
+            return cls._launch_mac_window(game, port, timeout, ms)
+        exe = exe if exe and os.path.exists(exe) and "Headless" in os.path.basename(exe) else MAC_EXE
         args = [exe, game or DEFAULT_GAME, f"--debugger={port}", "--graphics=" + os.environ.get("PPSSPP_GRAPHICS", "software"),
                 "--memstick=" + ms, "--timeout=" + os.environ.get("PPSSPP_TIMEOUT", "86400")]
         if not os.environ.get("PPSSPP_LOOSE_MEM"):
@@ -188,6 +193,34 @@ class Fast:
             os.makedirs(STATES, exist_ok=True)
             snap = os.path.join(STATES, f"_launch_{port}.symbols"); shutil.copyfile(SYMBOLS, snap); self._sym = snap
         self._send("cpu.resume", {})                  # headless starts stopped; its answer is a ticketless cpu.resume event
+        self.boot_seconds = time.time() - t0
+        return self
+
+    @classmethod
+    def _launch_mac_window(cls, game, port, timeout, ms):
+        home = os.path.join(ms, "home"); os.makedirs(home, exist_ok=True)
+        ini = os.environ.get("PPSSPP_INI") or os.path.join(ROOT, "work", "lsw1_levels", "build", "test", "pmac.ini")
+        t0 = time.time()
+        log = open(os.path.join(ms, "window.log"), "w")
+        proc = subprocess.Popen([MAC_SDL, "--appendconfig=" + ini, game or DEFAULT_GAME], stdout=log, stderr=subprocess.STDOUT,
+                                env=dict(os.environ, HOME=home)); killmine.own(proc.pid)
+        end = t0 + timeout
+        while time.time() < end:
+            if proc.poll() is not None:
+                raise HarnessError("PPSSPP exited during launch")
+            try:
+                s = socket.create_connection(("127.0.0.1", port), 0.2); s.close(); break
+            except OSError:
+                time.sleep(0.1)
+        else:
+            raise Timeout("debugger port did not open")
+        self = cls(port=port, pid=proc.pid, proc=proc, memstick=os.path.join(home, ".config", "ppsspp"))
+        self.windowed = True; self.fast_ok = False
+        if os.path.exists(SYMBOLS):
+            os.makedirs(STATES, exist_ok=True)
+            snap = os.path.join(STATES, f"_launch_{port}.symbols"); shutil.copyfile(SYMBOLS, snap); self._sym = snap
+        while time.time() < end and not (self.game and self.game.get("id")):
+            time.sleep(0.1); self.game = self.call("game.status").get("game")
         self.boot_seconds = time.time() - t0
         return self
 
@@ -560,8 +593,26 @@ class Fast:
         Default comes from self.shot_method ('auto'; scenarios --dry use 'window' = strictly read-only)."""
         method = method or self.shot_method
         from PIL import Image
-        if MAC:      # headless: PPSSPP's frame read-back needs the windowed render loop; proof comes from memory anyway
-            raise HarnessError("no screenshots from the headless emulator (macOS)")
+        if MAC and not getattr(self, "windowed", False):   # headless: the frame read-back needs the windowed render loop
+            raise HarnessError("no screenshots from the headless emulator (macOS; tools/harness/vramshot.py reads VRAM)")
+        if MAC:      # windowed: PPSSPP's read-back of the displayed frame (PNG), answered while the CPU is paused
+            import io
+            self.pausing = True
+            try:
+                self._send("cpu.stepping", {})
+                end = time.time() + 10
+                while not self.call("cpu.status").get("stepping"):
+                    if time.time() > end:
+                        raise Timeout("CPU did not pause for the screenshot")
+                    time.sleep(0.01)
+                r = self.call("gpu.buffer.screenshot", type="base64")
+            finally:
+                self._send("cpu.resume", {})
+                end = time.time() + 10
+                while self.call("cpu.status").get("stepping") and time.time() < end:
+                    time.sleep(0.01)
+                self.pausing = False; self._last_tick = None
+            im = Image.open(io.BytesIO(base64.b64decode(r["base64"]))).convert("RGB")
         elif method == "internal" or (method == "auto" and self._win_ok is False
                                     and time.time() - self._win_checked < 60):
             im = self.capture_internal()
