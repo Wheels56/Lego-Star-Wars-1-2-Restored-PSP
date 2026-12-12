@@ -152,7 +152,8 @@ Record what you saw as you go (section 5). One problem per issue.
 ### What a good report has
 
 - **Title:** the place, then what is wrong, in one line. For example "Negotiations: droid panels do not show the
-  required droid". Add "(high priority)" if it blocks progress, or "(low)" if it is cosmetic and minor.
+  required droid". Add "(high priority)" if it blocks progress, or "(low)" if it is cosmetic and minor (and the
+  `low priority` label, below).
 - **Build and setup:** the release or commit, PPSSPP version and settings (backend, internal resolution), and the kind
   of save: a real playthrough, or the 100% save from section 2.
 - **Where:** the chapter and the area within it ("the first hallway after the Force door"), and which characters you
@@ -180,6 +181,7 @@ Record what you saw as you go (section 5). One problem per issue.
 - **bug:** something is wrong.
 - **enhancement:** an improvement beyond LSW1.
 - **question:** a decision for the maintainers.
+- **low priority:** minor or cosmetic; it does not block progress. Use it together with bug or enhancement.
 
 If you cannot set labels, the maintainers will.
 
