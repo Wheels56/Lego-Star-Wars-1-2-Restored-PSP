@@ -456,6 +456,10 @@ class Build:
     # ---------------------------------------------------------------- driver
     def go(self):
         os.makedirs(self.root, exist_ok=True)
+        # The converters read about 90 experiment switches from the environment (GEN_*, MS_*, CHAR_*, HUB_*, LSW1_*,
+        # ...); a leftover shell variable would silently change the game. Every one that is set goes into the log.
+        exp = sorted(k for k in os.environ if k.startswith(('GEN_', 'MS_', 'CHAR_', 'HUB_', 'LSW1_', 'REFINE', 'TER_')))
+        if exp: self.log('NOTE: build switches set in the environment: %s' % ', '.join('%s=%s' % (k, os.environ[k]) for k in exp))
         start = STAGES.index(self.a.stage) if self.a.stage else 0
         stop = STAGES.index(self.a.until) if self.a.until else len(STAGES) - 1
         redo = False
