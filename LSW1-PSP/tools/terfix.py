@@ -66,7 +66,10 @@ def door_unlink(ter, gsc):
     @0x16, ..}; an entry is matched exactly by its door instance's position + instance number.
     Returns (new ter, number disabled)."""
     import os
-    if os.environ.get('LSW1_KEEP_DOOR_TER'): return ter, 0      # experiment: keep the door platforms
+    # LSW1_KEEP_DOOR_TER=1 keeps them (lsw1_obsfx.c doorcol_frame then moves them with the door's state). Off by default:
+    # in Negotiations A neither variant changed what the player can walk through (build/test/door_states.py), so door
+    # collision is not (only) these platforms; see STATUS.md.
+    if os.environ.get('LSW1_KEEP_DOOR_TER') == '1': return ter, 0
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from nu20 import chunks
     c = {t: (p, s) for t, p, s in chunks(gsc)[0]}

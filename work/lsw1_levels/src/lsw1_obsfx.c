@@ -224,9 +224,56 @@ static __attribute__((noinline)) void stap_engines(void)
     }
 }
 extern volatile s32 GAMEA2_cur_area_id;                 /* 0x0025c41c */
+/* Door collision. LSW1 doors are terrain platforms bound to the door's IABL anim instance (platform entry +0x40 = the
+ * anim instance, whose first 64 bytes are the matrix the collision follows). LSW1 moved that matrix with the opening
+ * animation; LSW2 applies IABL animations only when drawing, so the collision never moved and the build used to delete
+ * every door platform (terfix.door_unlink): locked doors could be walked through. Now the platforms stay and, every
+ * frame, a door's platforms follow its state: closed (anim not playing, time +0x4c at the first frame) -> the real
+ * matrix, solid; opening, open or closing -> a copy of it 1000 units down, out of the way. Matched by pointer only, from
+ * the specials named door* (special +0xc4 = its anim instance), so nothing else is touched. */
+extern u8 *volatile GAMEO_ter;                            /* 0x25db14 */
+#define DC_MAX 96
+static struct { volatile u32 *slot; u32 real; u8 *rec; } dc[DC_MAX];
+static float dc_away[DC_MAX][16] __attribute__((aligned(16)));
+static int dc_n = -1; static u8 *dc_area, *dc_ter;
+static void doorcol_bind(u8 *area)
+{
+    u8 *scene, *disp, *sp, *arr, *ter = GAMEO_ter, *rec; const char *nm; int ns, np, k, j, m;
+    dc_n = 0; dc_area = area; dc_ter = ter;
+    if (!ter || !(scene = *(u8 *volatile *)(area + 0x144)) || !(disp = *(u8 *volatile *)(scene + 0x1b8))) return;
+    ns = *(volatile s32 *)(disp + 0x6c); sp = *(u8 *volatile *)(disp + 0x70);
+    np = *(volatile s16 *)(ter + 0x14c); arr = *(u8 *volatile *)(ter + 0x68);
+    if (!sp || !arr || ns <= 0 || np <= 0) return;
+    for (k = 0; k < ns; k++) {
+        nm = *(const char *volatile *)(sp + k * 0xd0 + 0xb4); rec = *(u8 *volatile *)(sp + k * 0xd0 + 0xc4);
+        if (!nm || (u32)rec < 0x08800000 || (u32)rec >= 0x0c000000) continue;
+        if ((nm[0] | 0x20) != 'd' || (nm[1] | 0x20) != 'o' || (nm[2] | 0x20) != 'o' || (nm[3] | 0x20) != 'r') continue;
+        for (j = 0; j < np && dc_n < DC_MAX; j++) {
+            volatile u32 *slot = (volatile u32 *)(arr + j * 0x6c + 0x40);
+            if (*slot != (u32)rec) continue;
+            dc[dc_n].slot = slot; dc[dc_n].real = (u32)rec; dc[dc_n].rec = rec;
+            for (m = 0; m < 16; m++) dc_away[dc_n][m] = ((volatile float *)rec)[m];
+            dc_away[dc_n][13] -= 1000.0f;
+            dc_n++;
+        }
+    }
+}
+static void doorcol_frame(void)
+{
+    int i; u8 *area = GAMEO_area;
+    if (!area) return;
+    if (area != dc_area || GAMEO_ter != dc_ter) doorcol_bind(area);
+    for (i = 0; i < dc_n; i++) {
+        u8 *r = dc[i].rec; int closed = !(*(volatile u32 *)(r + 0x50) & 1) && *(volatile float *)(r + 0x4c) <= 1.001f;
+        u32 want = closed ? dc[i].real : (u32)dc_away[i];
+        if (*dc[i].slot != want) *dc[i].slot = want;
+    }
+}
+
 void lsw1_obsfx_frame(void)
 {
     obsfx *e; int i, k, n, now; u8 *group, *o, *inst;
+    doorcol_frame();
     if (GAMEA2_cur_area_id >= 205 && GAMEA2_cur_area_id <= 208) stap_engines();
     for (e = tab, i = 0; i < ntab; i++, e++) {
         if (e->live && e->word) words(e);
