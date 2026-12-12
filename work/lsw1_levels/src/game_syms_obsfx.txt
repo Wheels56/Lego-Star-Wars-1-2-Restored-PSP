@@ -7,4 +7,3 @@ GAMEO_find              0x00005230
 GAMEO_gizmo_close       0x001884ac
 GAMEO_same              0x00016818
 GAMEO_area              0x0025c4a0
-GAMEO_ter               0x0025db14   # terrain of the current area: +0x14c platform count (s16), +0x68 platform entries (0x6c each, +0x40 matrix the collision follows)
