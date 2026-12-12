@@ -40,7 +40,11 @@ try:
         an = f.read_u32(c + 0x60); tb = struct.unpack('<160I', f.read(f.read_u32(an + 0xc), 640))
         print('  hover animations loaded', {n: ok(tb[k]) for n, k in HOVER.items()})
         if y[0][3] != 0: print('  not player 1'); continue
-        print('  before', ch(c)); f.press('cross', wait=False); print('  jump  ', trace(c, 40))
+        print('  before', ch(c)); f.press('cross', wait=False); j = trace(c, 40); print('  jump  ', j)
         f.stick(0, 1); print('  stick ', trace(c, 15)); f.stick(0, 0)
-        f.press('cross', wait=False); print('  again ', trace(c, 40))
+        f.press('cross', wait=False); g = trace(c, 40); print('  again ', g)
+        # PASS: jump -> hovering (+0xd69 = 1), jump again -> hover-out 0x4b, down to land 0x4c (the blend that crashed before
+        # lsw1_moves.c lsw1_anim_mix) and back to an ordinary action, emulator still answering
+        ok_ = any(v['hov'] == 1 for v in j) and any(v['act'] == 0x4b for v in g) and any(v['act'] == 0x4c for v in g) and g[-1]['hov'] == 0
+        print('RESULT', 'PASS' if ok_ else 'FAIL', flush=True)
 finally: __import__('killmine').killmine()

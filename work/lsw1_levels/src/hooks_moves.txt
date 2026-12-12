@@ -10,3 +10,6 @@ wrap 0x00185db4 lsw1_yoda_height,-
 wrap 0x00185ef4 lsw1_yoda_jump,-
 wrap 0x00186534 lsw1_yoda_anim,-
 word 0x002331e0 lsw1_yoda_speed     # jump table 0x2331e0[0] = character 5
+# two animations of different encodings blended (Yoda: LSW1 hover + LSW2 idle) -> the first for both
+wrap 0x000e6d50 lsw1_anim_mix,-
+wrap 0x0001dd3c lsw1_anim_mix,-

@@ -16,7 +16,7 @@ for part in $PARTS; do case $part in
   lsw2)  rm -f "$L/regr_lsw2.json"; (cd "$T" && "$PY" -u sweep_lsw2.py "$L/regr_lsw2.json" 60 61 62 63 119 120 121 122 170 171 172 173 174 175 176 > "$L/regr_lsw2.out" 2>&1)
          echo "SWEEP LSW2 $(tail -1 "$L/regr_lsw2.out" | cut -c1-700)"; clean;;
   rest)  for a in 60 62 119 121 170 172 174; do run bonus$a realwarp.py $a -1 1; done
-         run shop shop_save.py; run pages shop_pages.py; run targets targets_diner.py; run hover yoda_hover.py 243
+         run shop shop_save.py; run pages shop_pages.py; run targets targets_diner.py; run hover yoda_hover.py 282
          run status status_pages.py; run kits kits_diner.py; run skits status_kits.py; run slsw2 status_lsw2.py; run info diner_info.py
          run story_1 story_only.py door_to_E1_04 1 start; run icons ship_icons.py; run grid grid_pages.py diner; run gridc grid_pages.py cantina; run crowd crowd.py;;
   coop)  for t in coop_diner.py coop_grid.py; do echo "=== $t"; G="$P/work/testgame/LSW2_LSW1_levels"

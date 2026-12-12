@@ -16,7 +16,7 @@ typedef unsigned char u8; typedef signed char s8; typedef short s16; typedef uns
 #define CU16(c, o) (*(volatile u16 *)((c) + (o)))
 #define C32(c, o) (*(volatile u32 *)((c) + (o)))
 #define CF(c, o)  (*(volatile float *)((c) + (o)))
-enum { W_A0 = 4, W_A1 = 5, W_S0 = 16, W_S1 = 17, W_S4 = 20, W_T0 = 8, W_F12 = 34 + 12, W_SKIP = 67 };
+enum { W_A0 = 4, W_A1 = 5, W_A2 = 6, W_S0 = 16, W_S1 = 17, W_S4 = 20, W_T0 = 8, W_F12 = 34 + 12, W_SKIP = 67 };
 
 extern u8 *volatile GAMEM_chardb;                       /* 0x25bec8: +0x20 table, 0x48 bytes per character */
 extern void GAMEM_hover(u8 *c, int jump, int attack);   /* 0x1764ec */
@@ -156,6 +156,19 @@ void lsw1_yoda_anim(u32 *regs)
     } else if (st == 0x14) C16(c, 0x4e) = 0x4a;
     a = C16(c, 0x4e);
     if (!C8(c, 0x29a) && (a == 0xf || a == 0x4a || a == 0x7c || a == 0x25)) { GAMEM_sfx("Yoda_HoverLp", c + 0x90); lsw1_fx_yoda(c); }
+}
+/* wraps 0xe6d50 / 0x1dd3c (jal 0x1d724, the blend of two animations: a1 / a2 sampled at f12 / f13 by 0x1a530, f14 weight).
+ * 0x1d724 picks its decoder by the FIRST animation's version word only (0x414e4934 = LSW2's own .an3 -> 0x1d5f4, else the
+ * converted LSW1 layout) and reads the second one the same way. Yoda is the one character with both kinds (LSW2's Yoda +
+ * LSW1's hover animations, lsw1_chars_install.yoda_hover): hover-land blended with his LSW2 idle read the idle's absent
+ * stream (+0x14 = 0) -> NULL read at 0x1da78 (seen: Kashyyyk_A, jump to end the hover, emulator crash). Two kinds: the first
+ * animation for both, i.e. one switch of pose instead of a blend over those few frames. */
+#define AN3_LSW2 0x414e4934u
+void lsw1_anim_mix(u32 *regs)
+{
+    u32 *a = (u32 *)regs[W_A1], *b = (u32 *)regs[W_A2];
+    if (!a || !b || a == b) return;
+    if ((*a == AN3_LSW2) != (*b == AN3_LSW2)) { regs[W_A2] = regs[W_A1]; regs[34 + 13] = regs[34 + 12]; }
 }
 /* wrap 0x185d5c (jal 0x16d3b0, start of the frame): it ends every hover unless the character is an astromech; LSW1 0x270a98 leaves Yoda's */
 static u8 kept, *kept_c;
