@@ -1,6 +1,6 @@
 """Close only the emulators the test tools started: own(pid) records pid + start time, killmine() ends exactly those. Never by program name."""
 import os, sys
-LIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), '_own_pids.txt')
+LIST = os.path.join(os.path.dirname(os.path.abspath(__file__)), '_own_pids%s.txt' % (('_' + os.environ['LT_PORT']) if os.environ.get('LT_PORT') else ''))   # LT_PORT: per worker
 MAC = sys.platform == 'darwin'
 
 

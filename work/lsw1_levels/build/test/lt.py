@@ -76,7 +76,8 @@ def walk_across(f, px, pz, sign, want, shotname, axis=0, y=0.05):
     return nl
 
 def attach():
-    return Fast.attach(45011)
+    import fast
+    return Fast.attach(fast.DEFAULT_PORT)      # LT_PORT selects the worker
 
 def stage_launch():
     f = Fast.launch(game=GAME, exe=EXE, ini=os.path.join(HERE, 'ptest.ini'))

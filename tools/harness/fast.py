@@ -26,7 +26,7 @@ STATES = os.path.join(HDIR, "states")
 SHOTS = os.path.join(HDIR, "shots")
 SYMBOLS = os.path.join(ROOT, "work", "inject", "out_bh_test", "blob_symbols.txt")
 DEFAULT_GAME = os.path.join(ROOT, "work", "testgame", "LSW2_BH")
-DEFAULT_PORT = 45011
+DEFAULT_PORT = int(os.environ.get("LT_PORT", "45011"))   # LT_PORT: one port per parallel worker
 BASE = 0x08804000                                       # module base: Ghidra address + BASE
 A_FLAG, A_PLAYER, A_MENU = 0x25c324, 0x25c0fc, 0x25b988  # BH flag / player-1 char ptr / menu depth
 TICKS_PER_FRAME = 222_000_000 / 60                      # PSP CPU ticks (222 MHz) per 60 Hz frame
@@ -648,9 +648,31 @@ class Fast:
         g = self.game or {}
         return os.path.join(self.memstick, "PSP", "PPSSPP_STATE", f"{g.get('id')}_{g.get('version')}_{slot}.ppst")
 
+    def _state_mac(self, ev, path, timeout=30):
+        """macOS: savestate.save / savestate.load (tools/ppsspp/ppsspp_1.20.4_lsw.patch), polled with savestate.status
+        while the CPU is held (as play.py does); returns (ok, message)."""
+        self.pausing = True
+        try:
+            self.call(ev, path=os.path.abspath(path)); self._send("cpu.stepping", {})
+            end = time.time() + timeout
+            while time.time() < end:
+                st = self.call("savestate.status")
+                if st.get("done"): return bool(st.get("ok")), st.get("message")
+                time.sleep(0.02)
+            return False, "timeout"
+        finally:
+            self._send("cpu.resume", {}); time.sleep(0.05); self.pausing = False; self._last_tick = None
+
     def save_state(self, name, timeout=30):
-        """Save a state to work/harness/states/<name>.ppst (via slot 1 + copy)."""
+        """Save a state to work/harness/states/<name>.ppst (via slot 1 + copy; macOS: the debugger request)."""
         os.makedirs(STATES, exist_ok=True)
+        if MAC:
+            dst = state_path(name); ok, msg = self._state_mac("savestate.save", dst, timeout)
+            if not ok: raise HarnessError(f"save state failed: {msg}")
+            if os.path.exists(self.sym_path()): shutil.copyfile(self.sym_path(), dst + ".symbols")
+            json.dump(dict(game=self.game, size=os.path.getsize(dst), saved=time.strftime("%F %T"), ebootstamp=build_stamp()),
+                      open(dst + ".json", "w"), indent=1)
+            return dst
         slot = self._slot_file(0)
         old = os.stat(slot).st_mtime_ns if os.path.exists(slot) else 0
         self.command(CMD_SLOT0)
@@ -681,6 +703,11 @@ class Fast:
             raise HarnessError(f"no such state: {src}")
         if os.path.exists(src + ".symbols"):
             self._sym = src + ".symbols"      # the state brings its own code: use its symbols
+        if MAC:
+            ok, msg = self._state_mac("savestate.load", src, timeout)
+            if not ok: raise HarnessError(f"load state failed: {msg}")
+            self.release_all(); self._last_tick = None; self.wait_frames(3)
+            return
         shutil.copyfile(src, self._slot_file(0))
         SENT = 0x041ffff0                          # last bytes of VRAM: a state load restores them
         self.call("memory.write_u32", address=SENT, value=0xC0DEF00D)
