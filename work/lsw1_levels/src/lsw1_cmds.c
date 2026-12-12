@@ -55,7 +55,7 @@ static l1_dt g_dt[L1_MAX_DT]; static int g_ndt;
 __attribute__((noinline)) static l1_dt *dt_at(int i) { return &g_dt[i]; }
 static u8 *g_b_area; static s32 g_b_id = -1; static void *g_b_gz;
 
-typedef struct { u8 *cr; l1_dt *dt; s8 pad; float wait; float tgt[3]; } l1_ai;
+typedef struct { u8 *cr; l1_dt *dt; s8 pad; float wait; float tgt[3]; float snapt, lastd, stall, straight; } l1_ai;
 #define L1_MAX_AI 24
 static l1_ai g_ai[L1_MAX_AI];
 __attribute__((noinline)) static l1_ai *ai_at(int i) { return &g_ai[i]; }
@@ -118,10 +118,22 @@ static l1_ai *ai_find(u8 *cr, int alloc)
 /* ---------------- conditions (o32 impls behind the .S thunks) ---------------- */
 u8 *l1r_doortrig(u32 aictx, const char *door) { (void)aictx; return (u8 *)dt_by_door(door); }
 float l1c_gz_active_c(u8 *g, u8 *cr) { (void)cr; return GZ_OPEN(g) ? 1.0f : 0.0f; }
+/* who stands on a pad: LSW1 keeps the contact per pad (+0x18 & 0x80); the PSP's opener (+0x38) is only filled once the pad is
+ * fully down (state 2, measured in Retake_B: 0 while it goes down), so a pad pressed a moment ago looked free to the other AIs
+ * and two of them walked into the same pad. A character counts as on a pressed pad within 0.4 of its centre (pads are >= 1 apart). */
+static int on_pad(u8 *p, u8 *ch)
+{
+    float pp[3], *c, dx, dz;
+    if (!p || !ch || !GZ_PRESSED(p)) return 0;
+    if (GZ_OPENER(p)) return GZ_OPENER(p) == ch;
+    GAMEL1_gizmo_pos(p, pp); c = (float *)(ch + 0x6c); dx = c[0] - pp[0]; dz = c[2] - pp[2];
+    return dx * dx + dz * dz < 0.4f * 0.4f;
+}
+#define PAD_TAKEN(p, me) (GZ_PRESSED(p) && !on_pad((p), (me)))
 static int dt_on(const l1_dt *t, u8 *pc)
 {
     int k; if (!t || !pc) return 0;
-    for (k = 0; k < t->def->npads; k++) { u8 *p = t->pad[k]; if (p && GZ_PRESSED(p) && GZ_OPENER(p) == pc) return 1; }
+    for (k = 0; k < t->def->npads; k++) if (on_pad(t->pad[k], pc)) return 1;
     return 0;
 }
 float l1c_player_on_dt_c(l1_dt *t, u8 *cr) { (void)cr; return dt_on(t, GAMEL1_pchar[0]) ? 1.0f : 0.0f; }
@@ -146,17 +158,17 @@ int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)       /* LSW1 0x2be4
         if (s->pad < 0 || s->wait <= 0.0f) { s->pad = -1; return 1; }
         s->wait -= GAME_dt; return 0;
     }
-    if (s->pad >= 0) { u8 *p = t->pad[s->pad]; if (!p || (GZ_PRESSED(p) && GZ_OPENER(p) && GZ_OPENER(p) != me)) s->pad = -1; }
+    if (s->pad >= 0) { u8 *p = t->pad[s->pad]; if (!p || PAD_TAKEN(p, me)) s->pad = -1; }
     if (s->pad < 0) {
         for (i = 0; i < t->def->npads; i++) {
             u8 *p = t->pad[i]; float d;
             if (!p || t->resv[i] > 0.0f) continue;
-            if (GZ_PRESSED(p) && GZ_OPENER(p) && GZ_OPENER(p) != me) continue;
+            if (PAD_TAKEN(p, me)) continue;
             GAMEL1_gizmo_pos(p, pp); d = GAMEL1_dist2(CR_POS(cr), pp, tmp);
             if (d < bd) { bd = d; best = i; }
         }
         if (best < 0) return 1;
-        s->pad = (s8)best;
+        s->pad = (s8)best; s->lastd = 0.0f; s->stall = 0.0f;
     }
     t->resv[s->pad] = 0.25f;
     GAMEL1_gizmo_pos(t->pad[s->pad], s->tgt);
@@ -164,7 +176,10 @@ int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)       /* LSW1 0x2be4
          * pad: within 0.55 (xz) step the creature's char onto the pad top so the engine's own stand-on test fires */
         float *c = CR_POS(cr), dx = c[0] - s->tgt[0], dz = c[2] - s->tgt[2];
         u8 *p = t->pad[s->pad];
-        if (me && dx * dx + dz * dz < 0.55f * 0.55f && !GZ_PRESSED(p)) {
+        if (s->snapt > 0.0f) s->snapt -= GAME_dt;      /* once, then let him land: re-placing him 0.2 above the pad every frame while
+                                                         * it was still up kept him in the air and the pad never went down (Retake_B) */
+        else if (me && dx * dx + dz * dz < 0.55f * 0.55f && !GZ_PRESSED(p)) {
+            s->snapt = 0.5f;
             static const u16 off[4] = { 0x6c, 0x90, 0x9c, 0xa8 };   /* char pos + previous/physics copies */
             int k;
             for (k = 0; k < 4; k++) {
@@ -182,6 +197,13 @@ int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)       /* LSW1 0x2be4
         bh_args a = BH_ARGS0; bh_ret r; static u8 rec[0x18]; int k; u8 *ar = GAME_cur_area;
         for (k = 0; k < 0x18; k++) rec[k] = 0;
         if (ar && *(u8 *volatile *)(ar + 0x26c)) GAMEL1_nav_locate(*(u8 *volatile *)(ar + 0x26c), s->tgt, rec, 0);
+        {   /* no progress for 1.5 s on the nav route (Retake_B: a creature stood still 1.3 m from a free pad with a clear straight
+             * line, over several runs at the same spot): walk the straight line for 2 s, then try the route again */
+            float *c = CR_POS(cr), dx = c[0] - s->tgt[0], dz = c[2] - s->tgt[2], d = dx * dx + dz * dz;
+            if (s->lastd == 0.0f || d < s->lastd - 0.01f) { s->lastd = d; s->stall = 0.0f; } else s->stall += GAME_dt;
+            if (s->stall > 1.5f) { s->straight = 2.0f; s->stall = 0.0f; s->lastd = d; }
+            if (s->straight > 0.0f) { s->straight -= GAME_dt; *(volatile u16 *)(rec + 0xe) = 0; }
+        }
         if (!(*(volatile u16 *)(rec + 0xe) & 1)) for (k = 0; k < 0x18; k++) rec[k] = 0;
         a.i[0] = (u32)cr; a.i[1] = (u32)s->tgt; a.i[2] = (u32)rec; a.i[3] = 1;
         a.f[0] = 0.0f; a.f[1] = 0.2f;
