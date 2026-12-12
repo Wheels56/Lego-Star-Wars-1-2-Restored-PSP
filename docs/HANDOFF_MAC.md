@@ -235,6 +235,11 @@ errors for a wrong disc, resuming after an interruption, `--cli`, no game data i
 - Prefer fixes that do not use processor time on every frame: the PSP-2000 is the target.
 
 ## 7. Open project work
+Update 2026-12-12: the Mac session keeps the current open list in `work/lsw1_levels/REVIEW_2026-12-12.md`; the items below
+are the hand-off state. Since then: the Vader_C ending is found and ported (it is in LSW1's damage function, not in the
+area code; `check_level_end.py vader_c` / `vader_c_fp` PASS), the fast test harness runs on the Mac (section 4), and the
+co-op tests, Yoda's hover, the LOD decision and the Mac Setup are still open.
+
 - **Owner's own items**: the Mos Eisley walk-in is the owner's to try; the owner decides on the original LSW1 bugs and the cut
   content in sections 2-4 of `work/lsw1_levels/AUDIT_2026-12-10.md`. Change nothing there without the owner's OK.
 - **Vader_C ending test** (`check_level_end.py vader_c`): fails, and fails in the same way on LSW2's own Vader_C
