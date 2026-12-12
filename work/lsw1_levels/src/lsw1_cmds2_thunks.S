@@ -48,6 +48,7 @@ l1c2_iam: addiu $sp, $sp, -24
         addiu $sp, $sp, 24
         .size l1c2_iam, .-l1c2_iam
         COND2 l1c2_using_ff,       l1c2_using_ff_c
+        COND2 l1c2_stuck,          l1c2_stuck_c
         COND2 l1c2_collected,      l1c2_collected_c
         COND2 l1c2_located,        l1c2_located_c
         ACT2  l1a2_force_freeze,   l1a2_force_freeze_c

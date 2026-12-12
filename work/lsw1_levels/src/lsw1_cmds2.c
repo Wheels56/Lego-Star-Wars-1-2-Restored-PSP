@@ -38,6 +38,7 @@ extern s32 (*volatile GAMEL1Q_gait_fn)(const char *word, u8 *out);
 extern u16 *volatile GAMEL1Q_state_flags;
 extern char l1c2_using_ff[], l1c2_collected[], l1c2_located[];
 extern char l1c2_using_fl[], l1a2_fl_target[], l1a2_end_looping[], l1a2_remove_thrown[];
+extern char l1c2_stuck[];
 extern u8 *GAMEL1_gizmo_find(u8 *area, const char *name);
 void lsw1_lightning_target(u8 *c, u8 *tgt); int lsw1_lightning_on(u8 *c); void lsw1_remove_thrown(void);   /* lsw1_fx.c */
 extern char l1a2_force_freeze[], l1a2_set_defensive[], l1a2_can_collect[], l1a2_goto_collect[], l1a2_dump_collect[];
@@ -534,6 +535,17 @@ float l1c2_iam_c(u32 aictx, u8 *cr, const char *arg, u8 *resolved)
     return t >= 0 && (C_TYPE(ch) == t || *(volatile s16 *)(ch + 0xf64) == t) ? 1.0f : 0.0f;   /* +0xf64: an LSW1 copy counts as its original (lsw1_moves.c) */
 }
 
+/* LSW1 0x2c7f28 StuckTime: the creature's character's stuck timer (LSW1 char +0x1e4, PSP +0x1e8: both engines raise it by
+ * dt while the character wants to move but is slower than 0.707, else lower it to 0 - LSW1 0x22d2a0 / PSP 0x104328).
+ * The PSP registers no StuckTime, so the parser dropped the lines (Vader_B blasts out without being stuck, Rescue_A/B);
+ * LSW1's scripts get it as L1StuckTime (lsw1_install script_words), LSW2's own Vader_B keeps the PSP's behaviour. */
+float l1c2_stuck_c(void *res, u8 *cr)
+{
+    u8 *h, *ch; (void)res;
+    if (!cr || !(h = *(u8 *volatile *)(cr + 0xac)) || !(ch = *(u8 *volatile *)h)) return 0.0f;
+    return *(volatile float *)(ch + 0x1e8);
+}
+
 /* ======================= per frame / registration ======================= */
 void l1cmd2_frame(void)
 {
@@ -553,6 +565,7 @@ int l1cmd2_add_conds(void *tab, int n, int max)
     C("CollectedCount", l1c2_collected);
     C("LocatedCollectable", l1c2_located);
     C("UsingForceLightning", l1c2_using_fl);
+    C("L1StuckTime", l1c2_stuck);
     if (n < max) { t[n].name = "L1IAm"; t[n].eval = (void *)l1c2_iam; t[n].resolve = (void *)GAMEL1_char_by_name; n++; }
 #undef C
     return n;

@@ -572,6 +572,7 @@ def script_words(d):
     LSW1's condition IAm (0x2c6c50 / 0x2c6c80) is not registered on the PSP: the port adds it as L1IAm (lsw1_cmds2.c)
     and LSW1's scripts use that name, so LSW2's own scripts keep the PSP's behaviour."""
     d = re.sub(rb'(?i)\bCatagory\s*=', b'Category=', d)
+    d = re.sub(rb'(?<![A-Za-z0-9_])StuckTime(?![A-Za-z0-9_])', b'L1StuckTime', d)    # not registered on the PSP (lsw1_cmds2.c)
     return re.sub(rb'(?i)\bIAm(?=\s*")', b'L1IAm', d)
 
 
