@@ -201,6 +201,62 @@ def twoside():
     return _twoside
 
 
+def lift_decals(geoms, mats, texs, lift=4.0):
+    """LSW1's characters draw prints (faces, belts, emblems) as separate layers lying EXACTLY on the base surface
+    (Amidala 794 coplanar pairs, Mace Windu 267, Panaka 266; LSW2's own models offset theirs). On the PS2's deep
+    depth buffer they resolve; on the PSP's 16-bit one the rounding decides pixel by pixel and the print flickers as
+    the camera moves (owner report A7). Within one geometry, a triangle of a layer whose texture has transparent texels
+    lying on a triangle of another layer without them is lifted `lift` PSP units (1/2048 of a world unit) along its
+    vertex normals: ~2 mm, a few depth steps at play distance. Pairs where both or neither layer is see-through are
+    left alone (which one is on top is not known then). Returns the number of vertices lifted."""
+    import numpy as np
+    def see_through(mi):
+        t = texs[mats[mi]['tex']] if 0 <= mats[mi]['tex'] < len(texs) else None
+        if not t or not t.get('clut'): return False
+        used = set(t['idx']); al = [t['clut'][i][3] for i in used if i < len(t['clut'])]
+        return bool(al) and min(al) < 0.5 * max(al)
+    lifted = 0
+    groups = {}
+    for gi, gx in enumerate(geoms):                 # one layer set = the geometries of one part and LOD (drawn together)
+        groups.setdefault((gx.get('part'), gx.get('lod', 0)), []).append(gi)
+    for key, gis in groups.items():
+        ms = [(gi, mi, m) for gi in gis for mi, m in enumerate(geoms[gi]['meshes']) if m[1] != 'rigid']
+        if len(ms) < 2: continue
+        tris = []                                   # (layer index in PS2 draw order: geometry, then mesh, (v0, v1, v2))
+        for k, (gi, mi, (mat, strips, pal)) in enumerate(ms):
+            for st in strips:
+                for i in range(len(st) - 2):
+                    a_, b_, c_ = st[i], st[i + 1], st[i + 2]
+                    if a_ is b_ or b_ is c_ or a_ is c_: continue
+                    tris.append((k, (a_, b_, c_)))
+        if not tris: continue
+        P = np.array([[v['pos'] for v in t[1]] for t in tris], float)
+        n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]); ln = np.linalg.norm(n, axis=1); ok = ln > 1e-6
+        n[ok] /= ln[ok, None]; ax = np.abs(n).argmax(1); sg = np.sign(n[np.arange(len(n)), ax]); sg[sg == 0] = 1
+        n *= sg[:, None]; d = (n * P[:, 0]).sum(1); lo = P.min(1); hi = P.max(1)
+        seet = [see_through(m[2][0]) for m in ms]
+        buckets = {}
+        for i in np.nonzero(ok)[0]: buckets.setdefault((tuple(np.round(n[i], 1)), int(round(d[i] / 2))), []).append(i)
+        up = set()
+        for L in buckets.values():
+            for x in range(len(L)):
+                for y in range(x + 1, len(L)):
+                    i, j = L[x], L[y]; ki, kj = tris[i][0], tris[j][0]
+                    if ki == kj or ms[ki][2][0] == ms[kj][2][0] or abs(np.dot(n[i], n[j])) < 0.999 or abs(d[i] - d[j]) > 1.0: continue
+                    if np.any(lo[i] > hi[j] + 0.5) or np.any(lo[j] > hi[i] + 0.5): continue      # not overlapping
+                    if seet[ki] != seet[kj]: up.add(i if seet[ki] else j)       # the see-through one is the print
+                    else: up.add(i if ki > kj else j)                          # else the one the PS2 draws later wins the tie
+        moved = set()
+        for i in up:
+            for v in tris[i][1]:
+                if id(v) in moved: continue
+                moved.add(id(v)); nv = v.get('n') or (0.0, 0.0, 0.0); l_ = math.sqrt(sum(c * c for c in nv))
+                if l_ < 1e-6: continue
+                v['pos'] = tuple(float(round(c + lift * q / l_)) for c, q in zip(v['pos'], nv))
+        lifted += len(moved)
+    return lifted
+
+
 def convert(g, name='char', target=None, keep=None):
     """target: optional .ghg whose skeleton (bones, inverse binds, locators) replaces g's; meshes are re-bound by bone name.
     keep: cut g's own skeleton to its first `keep` bones (LSW2's engine needs the animation bone count to match)."""
@@ -271,6 +327,8 @@ def convert(g, name='char', target=None, keep=None):
                     pal = [bone]
                 if strips and len(pal) <= 8: ms.append((mat if mat < nMat else 0, strips, pal))
             geoms.append(dict(gm, part=pi, meshes=ms))
+    if os.environ.get('CHAR_DECAL_LIFT', '1') == '1':
+        convert.lifted = lift_decals(geoms, mats, texs)
     # rigid (per-bone) meshes are emitted as skinned in bind space; drawing them through a per-bone geometry
     # would apply the bone matrix twice, so they join their part's skinned (bone-less) geometry instead.
     if os.environ.get('RIGID_MERGE', '1') == '1':

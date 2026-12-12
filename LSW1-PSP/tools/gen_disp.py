@@ -438,6 +438,7 @@ DECAL_ZBIAS = float(os.environ.get('GEN_DECAL_ZBIAS', '16'))      # depth steps 
 ZPOS_ENGINE = 32767.0                                             # LSW2's viewport Z position (0x4746fffe, read from RAM)
 LIT2X = os.environ.get('GEN_LIT2X', '1') == '1'                     # engine-lit textured meshes: PS2's 2x colour scale (ms00.lit_doubled)
 UNTEX_1X = os.environ.get('GEN_UNTEX_1X', '1') != '0'   # untextured prelit colours 1:1 as the PS2 GS shows them (emit.encode_mesh rgb1x)
+OVERBRIGHT = os.environ.get('GEN_OVERBRIGHT', '1') != '0'   # textured prelit colours > 0x80: PS2 colour + TFUNC x2 (2x texture brightening)
 REFL_ZBIAS = float(os.environ.get('GEN_REFL_ZBIAS', '16'))        # depth steps a floor reflection is drawn farther; 0 = off
 XDECAL_GAP = float(os.environ.get('GEN_XDECAL_GAP', '0.004'))     # cross-instance layers: planes this close (world units)
 XDECAL_AREA = float(os.environ.get('GEN_XDECAL_AREA', '0.5'))     # ... and only parts up to this area (square units)
@@ -862,6 +863,20 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
             lod_info['chains'] += 1; lod_info['entries'] += len(ch)
             for k, d2 in ch: e_insts.append(dict(ins, obj=k, lod_thr=d2)); ent_log.append(li)
         insts = e_insts
+    else:
+        # without the engine LOD: an instance whose object starts a switch-distance chain (header bit 1, LSW1 0x14f610)
+        # drew the chain HEAD - the far stand-in (Negotiations A's 76 blue lights / lodGroup specials: 36 triangles for
+        # 96 within 2.5 units). Dynamic / special / animated instances take the most detailed member, the rule GEN_LOD
+        # uses for them (kept_max_detail); static ones keep the head (dogfight_a: +11 000 triangles; owner item C2).
+        spec_insts = {s['tail'][0] for s in specs} | {p['only_inst'] for p in parts if p.get('sprite') and 'only_inst' in p}
+        insts = list(insts)
+        for li, ins in enumerate(linsts):
+            if not (ins['flags'] & 0x20 or li in spec_insts or ins.get('anim')): continue
+            ch = geom.lod_chain(objs, ins['obj'])
+            if not ch: continue
+            best = max((k for k, _ in ch), key=lambda k: (sum(len(s) for q in obj_parts[k] for s in parts[q]['strips']), k))
+            if best != ins['obj']: insts[li] = dict(ins, obj=best); lod_info['kept_max_detail'] += 1
+        linsts = insts
     nlog = len(linsts)
     ent_first = {}
     for e_, li in enumerate(ent_log): ent_first.setdefault(li, e_)
@@ -1175,6 +1190,13 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         # untextured prelit: the PS2 shows the vertex colour 1:1 (no texture to modulate); glass recolour and the blend-4
         # white trick are written on the doubled scale on purpose
         rgb1x = (UNTEX_1X and mats[p['mat']]['tex'] < 0 and vt not in (0x122, 0x1a2) and not glass and M.get('blend') != 4)
+        # textured prelit colours above 0x80: the PS2 brightens the texture up to 2x (tex x vcol >> 7); the PSP clipped them at
+        # 1.0 (factory_b / g, vader_a-c, cruiser_c, Mustafar lava). Such meshes keep the PS2 colour and draw with TFUNC colour
+        # doubling (as LIT2X), unless the mesh sets its own texture function
+        if (OVERBRIGHT and not rgb1x and mats[p['mat']]['tex'] >= 0 and vt not in (0x122, 0x1a2) and not glass and M.get('blend') != 4
+                and not any((w >> 24) == 0xc9 for w in pre_)
+                and any(max(v[5][:3]) > 0x80 for s_ in p['strips'] for v in s_)):
+            rgb1x = True; pre_ = [0xc9010100] + list(pre_); post_ = list(post_) + [0xc9000100]
         blk, org = emit.encode_mesh(p['strips'], vt, bytes(hdr), xf, orient, notex, pre_, post_, rgb1x=rgb1x)
         put_mesh(pi, blk, org)
 
