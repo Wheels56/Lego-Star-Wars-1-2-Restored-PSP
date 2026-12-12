@@ -99,7 +99,7 @@ build/
 /work/release*/
 /dist/
 /build_setup/
-/tools/harness/_own_pids.txt
+/tools/harness/_own_pids*.txt
 
 # --- README pictures (cropped game image only) ---
 !/docs/screenshots/*.jpg
