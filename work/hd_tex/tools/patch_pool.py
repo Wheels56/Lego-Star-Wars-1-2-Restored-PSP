@@ -6,7 +6,7 @@ level init by BOOT 0xf4744). It is a plain data value read once per init, so thi
 no runtime cost. The area arenas get half each of what is left, so each gives up half the increase (~20 MB each
 with extra memory on, so that is harmless).
 
-  python patch_pool.py EBOOT_IN EBOOT_OUT --ratio R     (new size = old size * R, R from build_hd.py)
+  python patch_pool.py EBOOT_IN EBOOT_OUT --ratio R     (new size = current + stock * (R - 1), R from build_hd.py; current = stock or the LSW1 port's +3 MB)
 """
 import argparse, struct, sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), 'tools'))

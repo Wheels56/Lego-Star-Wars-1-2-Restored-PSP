@@ -141,7 +141,8 @@ def gui():
     def first_paint():               # Tk 9 on macOS: started from Finder/open (app activated at launch) the window stayed
         root.update_idletasks()      # blank until resized; a one-pixel resize and back draws it (seen 2026-12-12)
         w, h = root.winfo_width(), root.winfo_height()
-        root.geometry('%dx%d' % (w + 1, h)); root.after(60, lambda: root.geometry('%dx%d' % (w, h)))
+        root.geometry('%dx%d' % (max(w, root.winfo_reqwidth()) + 1, max(h, root.winfo_reqheight())))
+        root.after(60, lambda: root.geometry(''))   # back to Tk's own size (an explicit size would switch its auto-sizing off)
     if mac: root.after(250, first_paint)
     root.after(100, pump); root.mainloop()
 

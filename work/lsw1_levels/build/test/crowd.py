@@ -48,8 +48,10 @@ try:
         l = (dx * dx + dz * dz) ** 0.5; nx, nz = -dz / l, dx / l; r0 = f.read_u32(S['W'] + 80); print('door', name, P)
         for sg in (1, -1):
             for sx, sy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-                f.teleport(cx - sg * nx * 0.25, P[0][1] + 0.05, cz - sg * nz * 0.25, hold=0.3); f.walk(sx, sy, 25); f.wait_frames(70)
-                if f.read_u32(S['W'] + 80) != r0: print('  now room', f.read_u32(S['W'] + 80)); time.sleep(2); return True
+                f.teleport(cx - sg * nx * 0.25, P[0][1] + 0.05, cz - sg * nz * 0.25, hold=0.3); rt = f.read_u32(S['W'] + 80)
+                f.walk(sx, sy, 25); f.wait_frames(70)
+                # counted only when the walk changed the room, not the teleport (review 2026-12-12)
+                if rt == r0 and f.read_u32(S['W'] + 80) != r0: print('  now room', f.read_u32(S['W'] + 80)); time.sleep(2); return True
         print('  no change'); return False
     if os.environ.get('TAG'):
         R = {}; ids = lambda: [f.read_u32(p + 0xf20) >> 16 if p > 0x08800000 else None for p in (f.read_u32(0x2498dc + 0x08804000 if 0 else 0x2498dc), f.read_u32(0x2498e0))]

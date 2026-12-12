@@ -18,6 +18,7 @@ def trace(c, n):
         if not out or any(out[-1][k] != v[k] for k in ('st', 'hov', 'act', 'play')): out.append(v)
         f.wait_frames(3)
     return out
+verdicts = []
 try:
     for a in [int(x) for x in sys.argv[1:]]:
         f.write_u32(lt.NEXT_LEVEL, a); t0 = time.time()
@@ -28,7 +29,7 @@ try:
             if c: ids.append((i, s16(c + 0xf22), s16(c + 0xf64), struct.unpack('<b', f.read(c + 0x290, 1))[0], c))
         print('AREA', a, 'now', lt.area(f), [x[:4] for x in ids])
         y = [x for x in ids if x[2] == 5]
-        if not y: print('  no Yoda'); continue
+        if not y: print('  no Yoda'); verdicts.append(False); continue
         c = y[0][4]; d = f.read_u32(f.read_u32(B + 0x25bec8) + 0x20) + y[0][1] * 0x48
         L = f.read_u32(d + 0x10); es = []; k = 0
         while ok(L) and k < 120:
@@ -39,12 +40,13 @@ try:
         print('  list', len(es), es[-12:])
         an = f.read_u32(c + 0x60); tb = struct.unpack('<160I', f.read(f.read_u32(an + 0xc), 640))
         print('  hover animations loaded', {n: ok(tb[k]) for n, k in HOVER.items()})
-        if y[0][3] != 0: print('  not player 1'); continue
+        if y[0][3] != 0: print('  not player 1'); verdicts.append(False); continue
         print('  before', ch(c)); f.press('cross', wait=False); j = trace(c, 40); print('  jump  ', j)
         f.stick(0, 1); print('  stick ', trace(c, 15)); f.stick(0, 0)
         f.press('cross', wait=False); g = trace(c, 40); print('  again ', g)
         # PASS: jump -> hovering (+0xd69 = 1), jump again -> hover-out 0x4b, down to land 0x4c (the blend that crashed before
         # lsw1_moves.c lsw1_anim_mix) and back to an ordinary action, emulator still answering
         ok_ = any(v['hov'] == 1 for v in j) and any(v['act'] == 0x4b for v in g) and any(v['act'] == 0x4c for v in g) and g[-1]['hov'] == 0
-        print('RESULT', 'PASS' if ok_ else 'FAIL', flush=True)
+        print('  area', a, 'PASS' if ok_ else 'FAIL', flush=True); verdicts.append(ok_)
+    print('RESULT', 'PASS' if verdicts and all(verdicts) else 'FAIL', flush=True)   # one verdict for all areas (no Yoda = FAIL)
 finally: __import__('killmine').killmine()

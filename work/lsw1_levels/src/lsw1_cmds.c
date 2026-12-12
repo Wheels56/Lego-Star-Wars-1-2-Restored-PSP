@@ -145,7 +145,7 @@ int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)       /* LSW1 0x2be4
     l1_ai *s; l1_dt *t; u8 *me; int i, best = -1; float bd = 3.4e38f, pp[3], tmp[3];
     if (!cr || !(s = ai_find(cr, 1))) return 1;
     if (first) {
-        s->dt = 0; s->pad = -1; s->wait = 0.0f;
+        s->dt = 0; s->pad = -1; s->wait = 0.0f; s->snapt = s->straight = s->stall = s->lastd = 0.0f;
         for (i = 0; i < argc; i++) {
             char *w;
             if (GAMEL1_stricmp(argv[i], "name") == 0 && i + 1 < argc) s->dt = dt_by_door(argv[++i]);
@@ -158,7 +158,9 @@ int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)       /* LSW1 0x2be4
         if (s->pad < 0 || s->wait <= 0.0f) { s->pad = -1; return 1; }
         s->wait -= GAME_dt; return 0;
     }
-    if (s->pad >= 0) { u8 *p = t->pad[s->pad]; if (!p || PAD_TAKEN(p, me)) s->pad = -1; }
+    /* its own pad is only lost to someone the engine names (opener set): a pad it walked onto off-centre (> 0.4) while going down
+     * has no opener yet and would otherwise look taken by somebody else (review 2026-12-12) */
+    if (s->pad >= 0) { u8 *p = t->pad[s->pad]; if (!p || (GZ_PRESSED(p) && GZ_OPENER(p) && GZ_OPENER(p) != me)) s->pad = -1; }
     if (s->pad < 0) {
         for (i = 0; i < t->def->npads; i++) {
             u8 *p = t->pad[i]; float d;
@@ -200,7 +202,7 @@ int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)       /* LSW1 0x2be4
         {   /* no progress for 1.5 s on the nav route (Retake_B: a creature stood still 1.3 m from a free pad with a clear straight
              * line, over several runs at the same spot): walk the straight line for 2 s, then try the route again */
             float *c = CR_POS(cr), dx = c[0] - s->tgt[0], dz = c[2] - s->tgt[2], d = dx * dx + dz * dz;
-            if (s->lastd == 0.0f || d < s->lastd - 0.01f) { s->lastd = d; s->stall = 0.0f; } else s->stall += GAME_dt;
+            if (s->lastd == 0.0f || d < s->lastd - 0.01f || d < 0.2f * 0.2f) { s->lastd = d; s->stall = 0.0f; } else s->stall += GAME_dt;
             if (s->stall > 1.5f) { s->straight = 2.0f; s->stall = 0.0f; s->lastd = d; }
             if (s->straight > 0.0f) { s->straight -= GAME_dt; *(volatile u16 *)(rec + 0xe) = 0; }
         }
