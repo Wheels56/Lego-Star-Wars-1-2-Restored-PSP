@@ -61,7 +61,5 @@ jal  0x0010de8c lsw1_coop_bulk              # co-op join sync 0x10dca0: was jal 
 hook 0x00206ac0 lsw1_lobby_hook             # after strcpy(session+0x6c, lobby group) `sb zero,0x74(s0) ; or a0,s0,zero`: "ST.." -> "L1.."
 wrap 0x000f56e0 lsw1_autohint_pre,lsw1_autohint_post   # per-frame jal 0x1444e0 (LSW2 automated hints 600-611): off in LSW1 levels + Diner (level rec +0x2e |= 4 for the call)
 wrap 0x0012ff88 lsw1_surfaces_area,-      # area start 0x12f958, near its end: LSW1's ground table in LSW1's areas and the Diner, LSW2's elsewhere
-wrap 0x000f50e8 lsw1_hubnum_pre,lsw1_hubnum_post   # stud update 0x1d8470: in the Diner with the hub's level number (lsw1_flow.c)
-wrap 0x000f66fc lsw1_hubnum_pre,lsw1_hubnum_post   # (second caller of 0x1d8470)
-wrap 0x000f506c lsw1_hubnum_pre,lsw1_hubnum_post   # HUD 0x143bc4 (True Jedi meter or the hub's stud total)
-wrap 0x000f5864 lsw1_hubnum_pre,lsw1_hubnum_post   # stud collect 0x1d8cf0 (-> 0x141384 -> 0x13dde0: to the saved total in the hub)
+wrap 0x000f53d8 lsw1_realnum_pre,lsw1_realnum_post   # door detection 0x1a0860: the Diner's own level number (the rest of the frame: the hub's, lsw1_flow.c)
+wrap 0x000f5548 lsw1_realnum_pre,lsw1_realnum_post   # character update 0x13a5c4 (doors 0x125d3c / 0x12debc): the Diner's own level number

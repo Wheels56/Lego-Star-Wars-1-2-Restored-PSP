@@ -1,7 +1,7 @@
-"""Diner as the hub (lsw1_flow.c lsw1_hubnum_pre/post: the Diner reports the hub's level number 28 only while the
-engine runs its stud code and HUD; everything else, doors included, sees the Diner's own number).
+"""Diner as the hub (lsw1_flow.c lsw1_hubnum_frame: once loaded the Diner reports the hub's level number 28; the
+per-frame door detection calls 0xf53d8 / 0xf5548 see its own number, lsw1_realnum_pre/post).
 Run with an emulator already in the Diner (e.g. KEEP_EMU=1 crash_neg_diner.py, which leaves P1 at Negotiations' door).
-Checks: outside those calls the Diner keeps its own number and the scoped switch is not left on; walking into
+Checks: the Diner reports the hub's number between frames' door calls; walking into
 door_to_E1_01 with the stick registers the door (chapter-menu level = Negotiations); Story (cross) loads a level area.
 The hub HUD and studs going to the saved total were checked by the owner in play (2026-12-11).
 usage: python diner_door_hub.py [PORT]   (env HUB=0: A/B with the change off, lsw1_diner_hub = 0)"""
@@ -25,7 +25,7 @@ def check(name, cond, extra=''):
     ok &= bool(cond); print('%-52s %s %s' % (name, 'ok' if cond else 'FAIL', extra), flush=True)
 check('in the Diner', area() == 59, 'area %d' % area())
 seen = {lvlno() for _ in range(20) if f.wait_frames(3) is None}
-check('outside stud/HUD code the Diner keeps its own number', 28 not in seen, 'seen %s' % sorted(seen))
+check('the Diner reports the hub level number (28)', seen == {28} or not HUB, 'seen %s' % sorted(seen))
 a = f.read_u32(CUR_AREA); arr, n = f.read_u32(a + 0x1c0), f.read_u32(a + 0x1c4)
 door = next((struct.unpack_from('<3f', f.read(arr + 0xa0 * k + 0x64, 12)) for k in range(n)
              if f.read(arr + 0xa0 * k, 32).split(b'\0')[0].lower() == b'door_to_e1_01'), None)

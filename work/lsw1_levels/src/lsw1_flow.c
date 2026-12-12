@@ -234,30 +234,41 @@ extern s16 *volatile GAME_hint_cur;           /* 0x0025c6fc active hint record (
 volatile s32 lsw1_autohint_off = 1;     /* 1 = fix active (default); tests write 0 through the debugger for an A/B */
 static volatile u8 *hint_rec;
 static u8 hint_saved;
-/* The Diner is the hub, but the engine's hub test is the area's level number (area +0x120 == 28, the Cantina's level):
- * area 59 is loaded under the last level played, so the Diner ran its studs and HUD as that level (True Jedi meter,
- * studs counted for the level instead of going to the saved total SAVE +0x3cc). The number is also an index into the
- * level table and decides how doors are entered (a Diner reporting 28 everywhere entered no chapter door), so the
- * Diner keeps its own number and reports the hub's only while the engine runs its per-frame stud code (stud update
- * 0x1d8470, calls 0xf50e8 / 0xf66fc; stud collect 0x1d8cf0 -> 0x141384 -> 0x13dde0, call 0xf5864) and its HUD
- * (0x143bc4, call 0xf506c: the meter is drawn from the level's own record, not only by the == 28 tests in 0x142f40).
- * Owner-tested 2026-12-11 (hub HUD, studs added to the total). lsw1_diner_hub = 0 turns it off (A/B). */
+/* The Diner is the hub. The engine's hub test is the area's level number (area +0x120 == 28, the Cantina's level; read
+ * by 53 functions): area 59 is loaded under the last level played, so the Diner ran as that level (True Jedi meter,
+ * studs counted for the level instead of going to the saved total SAVE +0x3cc). Reporting 28 only around the stud and
+ * HUD calls was not enough (the owner still saw the meter), reporting it everywhere was (owner-tested: hub HUD, studs
+ * 0 -> 140 to the total), except that no chapter door was entered: door detection reads the number before the door
+ * handler runs. So once the Diner is loaded (no area change pending) it reports the hub's number every frame
+ * (lsw1_hubnum_frame), and the two per-frame calls that detect and run doors see its own number again: 0xf53d8
+ * (0x1a0860 -> door handler 0x125d3c) and 0xf5548 (character update 0x13a5c4 -> 0x125d3c / 0x12debc).
+ * lsw1_diner_hub = 0 turns it off (A/B). */
 volatile s32 lsw1_diner_hub = 1;
-static u8 *hubnum_area; static s32 hubnum_saved, hubnum_depth;
-void lsw1_hubnum_pre(u32 *regs)
+static u8 *hub_area; static s32 hub_real = -1;
+static u8 *realnum_area; static s32 realnum_depth;
+static void lsw1_hubnum_frame(u8 *area)
+{
+    if (!lsw1_diner_hub || !area || !diner_now(area) || GAME_next_level != -1) return;
+    if (*(volatile s32 *)(area + 0x120) != LEVEL_HUB) {
+        hub_real = *(volatile s32 *)(area + 0x120); hub_area = area;
+        *(volatile s32 *)(area + 0x120) = LEVEL_HUB;
+    }
+}
+void lsw1_realnum_pre(u32 *regs)
 {
     u8 *area = GAME_cur_area;
     (void)regs;
-    if (hubnum_depth++ || !lsw1_diner_hub || !diner_now(area)) return;
-    hubnum_area = area; hubnum_saved = *(volatile s32 *)(area + 0x120);
-    *(volatile s32 *)(area + 0x120) = LEVEL_HUB;
+    if (realnum_depth++ || !area || area != hub_area || hub_real < 0 || *(volatile s32 *)(area + 0x120) != LEVEL_HUB) return;
+    *(volatile s32 *)(area + 0x120) = hub_real; realnum_area = area;
 }
-void lsw1_hubnum_post(u32 *regs)
+void lsw1_realnum_post(u32 *regs)
 {
     (void)regs;
-    if (--hubnum_depth > 0) return;
-    hubnum_depth = 0;
-    if (hubnum_area) { *(volatile s32 *)(hubnum_area + 0x120) = hubnum_saved; hubnum_area = 0; }
+    if (--realnum_depth > 0) return;
+    realnum_depth = 0;
+    /* back to the hub's number unless the call started an area change (then the next area sets its own) */
+    if (realnum_area && realnum_area == GAME_cur_area && GAME_next_level == -1) *(volatile s32 *)(realnum_area + 0x120) = LEVEL_HUB;
+    realnum_area = 0;
 }
 int lsw1_obsfx_area(u8 *area) { return ctx_level >= 0 || diner_now(area); }
 void lsw1_autohint_pre(u32 *regs)
@@ -265,6 +276,7 @@ void lsw1_autohint_pre(u32 *regs)
     u8 *area = GAME_cur_area, *rec;
     (void)regs; hint_rec = 0;
     if (area && (ctx_level >= 0 || diner_now(area))) { lsw1_obsfx_frame(); lsw1_fx_frame(); lsw1_vent_frame(); }
+    lsw1_hubnum_frame(area);
     if (!lsw1_autohint_off || !area || bh_on()) return;
     if (ctx_level < 0 && !diner_now(area)) return;
     rec = *(u8 *volatile *)(area + 0x130);
