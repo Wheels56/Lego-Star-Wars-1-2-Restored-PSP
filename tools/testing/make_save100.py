@@ -1,145 +1,171 @@
-r"""Make a 100% save (LSW2 + LSW1) in a running game, for testing while progression blockers are open.
+r"""Build a 100% save (LSW2 + LSW1) from scratch, for testing while progression blockers are open.
 
-It writes progress into the game's memory through PPSSPP's remote debugger; the game itself then saves it when you close
-a shop. Nothing is copied from the disc and no save file is edited directly (PPSSPP keeps saves encrypted).
+No game, emulator or existing save is needed: the tool writes a new save folder for PPSSPP.
 
-Needs: Python 3 with websocket-client (pip install websocket-client), and PPSSPP with the remote debugger on a known
-port, for example started with an extra ini (see docs/TESTING_GUIDE.md):
-    [General]
-    RemoteDebuggerOnStartup = True
-    RemoteISOPort = 45011
+    python tools/testing/make_save100.py <SAVEDATA folder> [--slot N]
+    python tools/testing/make_save100.py "C:/PPSSPP/memstick/PSP/SAVEDATA" --slot 1
+        -> creates <SAVEDATA>/ULUS10155USER  1/ (SAVEDATA.DAT + PARAM.SFO); refuses to overwrite unless --force.
 
-Usage, with the game in the Mos Eisley Cantina or Dexter's Diner (not in a menu):
-    python tools/testing/make_save100.py            # write everything, then wait for you to open and close a shop
-    python tools/testing/make_save100.py --check    # only report what the loaded save has
-    python tools/testing/make_save100.py --port 45011
+Then start the game, choose Load Game and pick the slot (it shows "Progress: 100.0%").
 
-What it sets
-  LSW2: the progress block of a 100% LSW2 save (levels, characters, extras, gold bricks, studs).
-  LSW1: every chapter (levels 32-45, 50-52) unlocked and done in story and free play with True Jedi and all minikits,
-        the bonus level (49) done, all LSW1 characters unlocked and bought, all Dexter's shop codes, hints and extras.
-        The three ending records (46-48) stay as they are: they are never played and do not count.
-        Minikit pickups inside the levels are not marked, so the canisters still appear for testing.
-The LSW1 save arrays are found by their code (lsw1_save_defaults in the blob), so the tool works on any build whose
-save code has the same shape; it stops if it cannot find them."""
-import argparse, base64, json, struct, sys, time, zlib
-try:
-    import websocket
-except ImportError:
-    sys.exit("needs websocket-client: pip install websocket-client")
+How it works
+  * File (analysis: work/bh_map/spec_save.md, work/lsw1_levels/notes/A2.md):
+        u32 header = progress points (u16 SAVE+0x3d0) | SAVE 0x408 bytes | u32 sum of the 0x102 SAVE words
+        | LSW1 tail 0x400 bytes: 'LSW1' u16 version u16 len | payload | u32 sum of the words before it | zero padding
+  * PARAM.SFO declares the data unencrypted (SAVEDATA_PARAMS all zero), so PPSSPP hands the file to the game as it is.
+    The game's next save is written the normal, encrypted way. A real PSP may not accept an unencrypted save; this is
+    for PPSSPP.
+  * SAVE starts from the game's new-game state (the values its new-game code sets) and then gets every completion
+    item the % counter counts, plus studs and gold bricks:
+      LSW2 chapters story, free play, True Jedi, all minikits; bonus chapters done; the six timed
+      challenges beaten (best time 90% of the limit);
+      the three race records done; all characters unlocked and bought; all extras; the completion bit sets;
+      the ten Bounty Hunter missions done.
+    Left at new-game values: options, custom character names and parts, "hint seen" bits
+    (so the tips still show), time played.
+  * LSW1: every chapter (levels 32-45, 50-52) unlocked and done in story and free play with True Jedi and all
+    minikits; the bonus level (49) done; all LSW1 characters unlocked and bought; all Dexter's shop codes, hints and
+    extras. The ending records (46-48) are never played and do not count.
+  * Minikit pickups inside levels (the per-area "picked up" bits) are left clear on purpose, so the canisters still
+    appear for testing; each chapter still counts all 10 as found.
+"""
+import argparse, os, struct, sys
 
-BASE = 0x08804000                 # module base in PPSSPP: Ghidra address + BASE
-SAVE = 0x36e880                   # LSW2 SAVE block (0x408 bytes)
-POINTS, TOTAL = 0x36ec50, 0x25c2e0  # SAVE+0x3d0 u16 % points, gp-0x6588 s32 % maximum (LSW2 + LSW1)
-CUR_AREA, PLAYER = 0x25c4a0, 0x25c0fc
-HUBS = {176: "Mos Eisley Cantina", 59: "Dexter's Diner"}
-BLOB = 0x3ad700                   # our code segment (tools/inject.py LSW2_BASE)
-LEVELS = range(32, 53); ENDINGS = (46, 47, 48); BONUS = 49
-DONE = bytes.fromhex("01010101010a0101")   # unlocked, story, True Jedi (story / free play), all kits, 10 kits, -, -
-# lsw1_save_defaults, first 40 instructions with address and jump fields masked (lui/addiu/lw/sw immediates, jal)
-SIG = [0x27bd0000, 0xe7b40000, 0xafbf0000, 0xafb30000, 0xafb20000, 0xafb10000, 0xafb00000, 0x3c010000, 0x24300000,
-       0x2002025, 0x24050000, 0xc000000, 0x24060000, 0x3c010000, 0x24240000, 0x24050000, 0xc000000, 0x24060000,
-       0x3c010000, 0x24240000, 0x24050000, 0xc000000, 0x24060000, 0x3c010000, 0x24240000, 0x24050000, 0xc000000,
-       0x24060000, 0x3c010000, 0x24240000, 0x24050000, 0xc000000, 0x24060000, 0x3c010000, 0x24240000, 0x24050000,
-       0xc000000, 0x24060000, 0x3c010000, 0x24210000]
-LSW2_100 = zlib.decompress(base64.b64decode(
-    "eNpjYOVnZGRk4GDjYmRgYABhBjDNz8DOwMyAACAeO1CcEUkExGdGEoEAZqBefhQ+O4M8AzpgB6phw9CLqoIRbD4zih50+9gZuFHcyQxWger2GiCWRzGFHauNED8jmy8Pdj0E/GdG+BvZVRAbYRAB6nHYQhpgBAEuYAwxiLkg2CY42Kou2NVfckYxE0pv2NHpDGMXP6hwxq6XdDY2u2bGTYHbNf+GBxF2JZJtVyn/WrhdK5kCnRmhnGNS81DVMxJmn7l73S13/WeXGn8msPk1gl1uIX85XDvYIfw1Nw67XQ3Sd13zHRL7D+yhqQUE+ME0mC/AwSDFycouKAhkc7IwyTBAU9D/2f9+8lf+BCv3Z2CIACaa9BwGo1/TrzOWECX//z/j//WsDAwHlnMwaGS/y2NKlr95bqs7SM7ZOMBAIdwzxEPBUcE91I/By9XFU8HH1dORQQEEUPwJAEq/YVo="))
+GAME_ID = "ULUS10155"
 
+# ---------------------------------------------------------------- LSW2 SAVE block (0x408 bytes, SAVE = 0x36e880)
+SAVE_SIZE = 0x408
+# new-game state: (offset, bytes) runs, everything else zero (BOOT 0x11004c / 0x113ef4 init values)
+NEW_GAME = [
+    (0x001, "05000001010008060a0100000001"),            # options
+    (0x1a0, "01"),                                     # chapter 0 unlocked
+    (0x1aa, "1644"), (0x1b6, "3444"), (0x1c2, "3444"), (0x1ce, "2544"), (0x1da, "1644"), (0x1e6, "d243"),
+    (0x1fe, "9643"), (0x20a, "9643"), (0x216, "1644"), (0x222, "1644"), (0x22e, "1644"), (0x23a, "1644"),
+    (0x246, "1644"), (0x252, "1644"), (0x26a, "9643"), (0x276, "b443"), (0x282, "1644"), (0x28e, "1644"),
+    (0x29a, "6144"), (0x2a6, "1644"), (0x2b2, "1644"), (0x2be, "1644"), (0x2d6, "d243"), (0x2e2, "9643"),
+    (0x2fc, "01"), (0x308, "01"), (0x314, "01"),       # records 29-31 unlocked
+    (0x326, "6145a08601"), (0x336, "6145a08601"), (0x346, "6145a08601"),   # race records: 3600.0, 100000
+    (0x368, "0905000a0000040003000000060402060000050003"),                 # custom character parts
+    (0x382, "04"), (0x394, "0c"), (0x399, "04"),       # starting characters (unlocked bits)
+    (0x3a2, "04"), (0x3b4, "0c"), (0x3b9, "04"),       # starting characters (bought bits)
+    (0x3c3, "01"),                                     # extras bit 24
+    (0x3dc, "504c4159455220312020202020202000504c4159455220322020202020202000"),   # "PLAYER 1", "PLAYER 2"
+]
+REC = 0x1a0                       # 32 x 12-byte chapter records: +0 unlocked +1 story +2 TJ story +3 TJ free play
+DONE = bytes.fromhex("01010101010a0101")            # +4 all kits +5 kit count +6 +7 ; +8 float time limit (kept)
+STORY = [0, 1, 2, 3, 4, 5, 9, 10, 11, 12, 13, 14, 18, 19, 20, 21, 22, 23]    # Episodes IV-VI, 6 chapters each
+BONUS_UNLOCKED = [7, 8, 16, 17, 25, 26]             # timed challenge records (+8 = best time)
+BONUS_DONE = [27, 29, 30, 31]                       # unlocked + done
+RACE = 0x320                                         # 3 x 16 bytes, +0xc = done
+COMPLETION_BITS = (0x350, "e03f000000000000ffffffffff0f0000ffffff0000000000")   # 3 bit arrays (0x36ebd0..)
+CHARS = "ff9bfef90f79f9ffffffffff4f000058000700676c0032fa97d70174"            # character ids 0..223 that exist
+CHARS_UNL, CHARS_BOUGHT = 0x380, 0x3a0
+BH_DONE = 0x39e                                      # u16: the ten Bounty Hunter missions (this mod)
+EXTRAS = 0x3c0                                       # 25 extras: bits 0..24
+STUDS, POINTS, BRICKS, BYTE_3D3 = 0x3cc, 0x3d0, 0x3d2, 0x3d3
+FLAGS_3FC = 0x3fc                                    # two flags a finished game has (0x36ec7c/7d)
+LSW2_POINTS = 415                                    # stock % maximum (BOOT 0x113ef4)
 
-class Dbg:
-    def __init__(self, port):
-        try:
-            self.ws = websocket.create_connection("ws://127.0.0.1:%d/debugger" % port, timeout=10)
-        except OSError as e:
-            sys.exit("cannot reach PPSSPP's debugger on port %d (%s): see docs/TESTING_GUIDE.md" % (port, e))
-        self.t = 0
-
-    def call(self, ev, **p):
-        self.t += 1; t = str(self.t)
-        self.ws.send(json.dumps(dict(p, event=ev, ticket=t)))
-        while True:
-            m = json.loads(self.ws.recv())
-            if m.get("ticket") == t:
-                if m.get("event") == "error": raise RuntimeError(m.get("message"))
-                return m
-
-    def read(self, a, n):   # replacements=False: the original instructions, not the JIT's markers
-        return base64.b64decode(self.call("memory.read", address=a + BASE, size=n, replacements=False)["base64"])
-    def write(self, a, d): self.call("memory.write", address=a + BASE, base64=base64.b64encode(d).decode())
-    def u32(self, a): return struct.unpack("<I", self.read(a, 4))[0]
-
-
-def mask(w):
-    op = w >> 26
-    if op in (2, 3): return w & 0xfc000000
-    if op in (0x0f, 0x09, 0x0d, 0x23, 0x2b, 0x21, 0x25, 0x20, 0x24, 0x29, 0x28, 0x31, 0x39): return w & 0xffff0000
-    return w
+# ---------------------------------------------------------------- LSW1 tail (work/lsw1_levels/src/lsw1_save.c)
+TAIL_SIZE, TAIL_VERSION = 0x400, 4
+L1_LEVELS, L1_ENDINGS, L1_BONUS = range(32, 53), (46, 47, 48), 49
+L1_TIME = struct.pack("<f", 600.0)                  # default limit written by lsw1_save_defaults
+L1_POINTS = 17 * 12 + 3                             # lsw1_pct.c: 17 chapters x 12, bonus 3
 
 
-def find_arrays(d):
-    """lsw1_save_defaults memsets levels, area bits, unlocked, bought, free-play bits, shop words, in that order."""
-    span = 0x100000; data = b"".join(d.read(BLOB + k, 0x10000) for k in range(0, span, 0x10000))
-    ws = struct.unpack("<%dI" % (len(data) // 4), data); n = len(SIG); hits = []
-    for i in range(len(ws) - n):
-        if mask(ws[i]) == SIG[0] and all(mask(ws[i + k]) == SIG[k] for k in range(1, n)): hits.append(i)
-    if len(hits) != 1: sys.exit("save code not found (%d matches): this build's save code differs; ask in the issues" % len(hits))
-    hi = {}; refs = []
-    for w in ws[hits[0]:hits[0] + 80]:
-        op, rs, rt, imm = w >> 26, (w >> 21) & 31, (w >> 16) & 31, w & 0xffff
-        if op == 0x0f: hi[rt] = imm << 16
-        elif op == 0x09 and rs in hi: refs.append((hi[rs] + (imm - 0x10000 if imm & 0x8000 else imm)) & 0xffffffff)
-    a = [r - BASE for r in refs[:6]]
-    if [a[1] - a[0], a[2] - a[1], a[3] - a[2], a[4] - a[3], a[5] - a[4]] != [0x180, 0x200, 0x20, 0x20, 4]:
-        sys.exit("save arrays look wrong (%s): stopping without writing" % [hex(x) for x in a])
-    return dict(levels=a[0], area=a[1], unl=a[2], bought=a[3], fp=a[4], shop=a[5])
+def u32sum(b):
+    return sum(struct.unpack("<%dI" % (len(b) // 4), b)) & 0xffffffff
 
 
-def report(d, A):
-    pts = struct.unpack("<H", d.read(POINTS, 2))[0]; tot = struct.unpack("<i", d.read(TOTAL, 4))[0]
-    done = sum(d.read(A["levels"] + 12 * (l - 32), 2) == b"\x01\x01" for l in LEVELS if l not in ENDINGS)
-    print("%% complete: %d / %d points = %.1f%%" % (pts, tot, 100.0 * pts / tot if tot else 0))
-    print("LSW1 chapters done: %d of %d; characters unlocked bits: %d; shop: %s"
-          % (done, len(LEVELS) - len(ENDINGS), bin(int.from_bytes(d.read(A["unl"], 32), "little")).count("1"),
-             d.read(A["shop"], 8).hex()))
-    return pts, tot
+def build_save():
+    s = bytearray(SAVE_SIZE)
+    for off, hx in NEW_GAME:
+        d = bytes.fromhex(hx); s[off:off + len(d)] = d
+    s[0x02:0x04] = b"\x0f\x01"                       # episode / story progress flags of a finished game
+    for l in STORY: s[REC + 12 * l:REC + 12 * l + 8] = DONE
+    for l in BONUS_UNLOCKED:                         # challenge records: unlocked, best time under the limit
+        s[REC + 12 * l] = 1                          # (the recount gives 1 point and 1 gold brick for each)
+        limit = struct.unpack_from("<f", s, REC + 12 * l + 8)[0]
+        struct.pack_into("<f", s, REC + 12 * l + 8, round(limit * 0.9, 1))
+    for l in BONUS_DONE: s[REC + 12 * l] = s[REC + 12 * l + 1] = 1
+    for k in range(3): s[RACE + 16 * k + 0xc] = 1
+    off, hx = COMPLETION_BITS; d = bytes.fromhex(hx); s[off:off + len(d)] = d
+    c = bytes.fromhex(CHARS); s[CHARS_UNL:CHARS_UNL + len(c)] = c; s[CHARS_BOUGHT:CHARS_BOUGHT + len(c)] = c
+    struct.pack_into("<H", s, BH_DONE, 0x3ff)
+    struct.pack_into("<I", s, EXTRAS, 0x01ffffff)
+    struct.pack_into("<I", s, STUDS, 4000000000)
+    struct.pack_into("<H", s, POINTS, LSW2_POINTS + L1_POINTS)
+    s[BRICKS] = 99; s[BYTE_3D3] = 0x1f
+    s[FLAGS_3FC] = s[FLAGS_3FC + 1] = 1
+    return bytes(s)
+
+
+def build_tail():
+    levels = bytearray(32 * 12)
+    for l in L1_LEVELS:
+        r = bytearray(12); r[8:12] = L1_TIME
+        if l == L1_BONUS: r[0] = r[1] = 1
+        elif l not in L1_ENDINGS: r[0:8] = DONE
+        levels[12 * (l - 32):12 * (l - 32) + 12] = r
+    payload = (bytes(levels) + bytes(256 * 2)            # area pickup bits: clear (canisters stay visible)
+               + b"\xff" * 32 + b"\xff" * 32             # characters unlocked, bought
+               + b"\xff" * 4                             # free-play-completed bits
+               + struct.pack("<2I", 0x7fffffff, 0x03ff1fff))   # shop: codes entered; hints 0..12, extras 16..25
+    head = b"LSW1" + struct.pack("<HH", TAIL_VERSION, len(payload)) + payload
+    t = head + struct.pack("<I", u32sum(head))
+    return t + bytes(TAIL_SIZE - len(t))
+
+
+def build_file():
+    save = build_save()
+    header = struct.pack("<I", struct.unpack_from("<H", save, POINTS)[0])
+    return header + save + struct.pack("<I", u32sum(save)) + build_tail()
+
+
+# ---------------------------------------------------------------- PARAM.SFO
+def sfo(entries):
+    """entries: (key, fmt, value bytes, max length); fmt 0x204 = utf-8 string, 0x404 = u32, 0x4 = binary."""
+    keys = b"".join(k.encode() + b"\0" for k, _, _, _ in entries)
+    keys += bytes(-len(keys) % 4)
+    kt = 20 + 16 * len(entries); dt = kt + len(keys)
+    idx, data, ko = b"", b"", 0
+    for k, fmt, v, mx in entries:
+        idx += struct.pack("<HHIII", ko, fmt, len(v), mx, len(data))
+        data += v + bytes(mx - len(v)); ko += len(k) + 1
+    return b"\0PSF" + struct.pack("<IIII", 0x101, kt, dt, len(entries)) + idx + keys + data
+
+
+def build_sfo(slot_dir, points_pct):
+    s = lambda t: t.encode() + b"\0"
+    file_list = b"SAVEDATA.DAT".ljust(13, b"\0") + bytes(16 + 3)       # no hash: the file is not encrypted
+    return sfo([
+        ("CATEGORY", 0x204, s("MS"), 4),
+        ("PARENTAL_LEVEL", 0x404, struct.pack("<I", 4), 4),
+        ("SAVEDATA_DETAIL", 0x204, s("Time Played: 0:00:00.00"), 1024),
+        ("SAVEDATA_DIRECTORY", 0x204, s(slot_dir), 64),
+        ("SAVEDATA_FILE_LIST", 0x4, file_list.ljust(3168, b"\0"), 3168),
+        ("SAVEDATA_PARAMS", 0x4, bytes(128), 128),                     # crypt mode 0 = plain
+        ("SAVEDATA_TITLE", 0x204, s("Progress: %.1f%%" % points_pct), 128),
+        ("TITLE", 0x204, s("LEGO Star Wars II"), 128),
+    ])
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("--port", type=int, default=45011); ap.add_argument("--check", action="store_true")
-    ap.add_argument("--wait", type=int, default=600, help="seconds to wait for the shop to be closed (default 600)")
+    ap.add_argument("savedata", help="PPSSPP's memstick/PSP/SAVEDATA folder")
+    ap.add_argument("--slot", type=int, default=0, help="save slot number (default 0)")
+    ap.add_argument("--force", action="store_true", help="overwrite an existing save in that slot")
     a = ap.parse_args()
-    sys.stdout.reconfigure(line_buffering=True)
-    d = Dbg(a.port)
-    g = (d.call("game.status").get("game") or {})
-    if g.get("id") != "ULUS10155": sys.exit("the running game is %r, not LEGO Star Wars II (ULUS10155)" % g.get("id"))
-    A = find_arrays(d)
-    p = d.u32(CUR_AREA); area = d.u32(p - BASE + 0x11c) if 0x08800000 <= p < 0x0a000000 else -1
-    if a.check: report(d, A); return
-    if area not in HUBS or d.u32(PLAYER) < 0x08800000:
-        sys.exit("go to the Mos Eisley Cantina or Dexter's Diner first (now in area %d)" % area)
-    d.write(SAVE, LSW2_100)
-    for l in LEVELS:
-        if l in ENDINGS: continue
-        at = A["levels"] + 12 * (l - 32); r = bytearray(d.read(at, 12))
-        if l == BONUS: r[0] = r[1] = 1
-        else: r[0:8] = DONE
-        d.write(at, bytes(r))
-    d.write(A["unl"], b"\xff" * 32); d.write(A["bought"], b"\xff" * 32); d.write(A["fp"], b"\xff" * 4)
-    d.write(A["shop"], struct.pack("<2I", 0x7fffffff, 0x03ff1fff))
-    d.write(POINTS, b"\0\0")                            # the game's recount (shop close) sets it again
-    print("written in %s. Now open a shop and close it again (Cantina: the shop at the bar; Diner: the waitress's spot"
-          " inside the grey outline). Closing it recounts the %% and saves." % HUBS[area])
-    t0 = time.time()
-    while time.time() - t0 < a.wait:                    # closing a shop runs the game's own recount: points = total
-        pts = struct.unpack("<H", d.read(POINTS, 2))[0]; tot = struct.unpack("<i", d.read(TOTAL, 4))[0]
-        if tot and pts == tot: break
-        time.sleep(0.5)
-    else:
-        sys.exit("the %% was not recounted in %d s: close a shop, or run again with --wait" % a.wait)
-    report(d, A)
-    print("recounted: 100%. The game saves now; on a new game it asks for a slot first: pick one and confirm."
-          " Then quit, load the save and run this tool with --check.")
+    if not os.path.isdir(a.savedata): sys.exit("no such folder: %s" % a.savedata)
+    slot_dir = "%sUSER%3u" % (GAME_ID, a.slot)
+    out = os.path.join(a.savedata, slot_dir)
+    if os.path.exists(os.path.join(out, "SAVEDATA.DAT")) and not a.force:
+        sys.exit("%s already has a save; pick another --slot or add --force" % out)
+    os.makedirs(out, exist_ok=True)
+    data = build_file()
+    open(os.path.join(out, "SAVEDATA.DAT"), "wb").write(data)
+    open(os.path.join(out, "PARAM.SFO"), "wb").write(build_sfo(slot_dir, 100.0))
+    print("wrote %s (%d bytes): Load Game -> slot %d" % (out, len(data), a.slot))
 
 
 if __name__ == "__main__":

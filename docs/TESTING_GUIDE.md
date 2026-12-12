@@ -30,39 +30,46 @@ captures only (see section 5).
 Some chapters cannot be finished at the moment; see "Blockers" in section 3. To reach the other chapters, make a save
 that has everything unlocked: LSW2 and LSW1 at 100%.
 
-The tool [`tools/testing/make_save100.py`](../tools/testing/make_save100.py) writes the progress into the running game
-through PPSSPP's remote debugger. The game then saves it itself. Nothing from the disc is copied, and no save file is
-edited by hand: PPSSPP keeps saves encrypted.
+The tool [`tools/testing/make_save100.py`](../tools/testing/make_save100.py) builds the save from scratch. It needs
+only Python 3: no running game, no emulator connection and no existing save. Nothing from the disc goes into it.
 
 ### Steps
 
-1. **Install the tool's one dependency:** `pip install websocket-client` (Python 3).
-2. **Start PPSSPP with the debugger on a fixed port.**
-   1. Save these lines as `debugger.ini`:
-      ```
-      [General]
-      RemoteDebuggerOnStartup = True
-      RemoteISOPort = 45011
-      ```
-   2. Start PPSSPP with it added, for example
-      `PPSSPPWindows64.exe --appendconfig=debugger.ini "<your game folder>"`.
+1. **Close the game** (PPSSPP can stay open at its menu).
+2. **Run the tool** with PPSSPP's save folder, `memstick/PSP/SAVEDATA`:
+   ```
+   python tools/testing/make_save100.py "<PPSSPP folder>/memstick/PSP/SAVEDATA" --slot 1
+   ```
+   It writes `ULUS10155USER  1` (two spaces before the number). It will not overwrite an existing save in that slot
+   unless you add `--force`; pick a free slot to keep your own save.
 
-      On macOS, run the `PPSSPPSDL` binary inside the app bundle the same way.
-3. **Get to a hub.** Start a **New Game**, or load any save, and walk into the **Mos Eisley Cantina** or **Dexter's
-   Diner**. Close any menu.
-4. **Run** `python tools/testing/make_save100.py`. It finds the save data in memory and writes everything.
+   Where the save folder is:
+   - on Windows with the portable PPSSPP: next to `PPSSPPWindows64.exe`;
+   - on macOS: usually `~/.config/ppsspp/PSP/SAVEDATA`;
+   - otherwise: PPSSPP's Settings → System shows the memory stick folder.
+3. **Load it.** Start the game, choose **Load Game** and pick the save that shows **Progress: 100.0%** and Time Played
+   0:00:00.00. It has no picture until the game saves it once; that is expected.
 
-   If it cannot recognise this build's save code, it stops without writing.
-5. **Open a shop and close it again.** In the Diner, stand inside the grey LEGO outline at the waitress's spot; in the
-   Cantina, use the shop at the bar. Closing a shop makes the game recount the percentage and save. The tool prints
-   `recounted: 100%`.
-6. **Confirm the save.** On a new game the game first asks where to save: pick the slot and confirm.
-7. **Check it.** Quit, load the save, and run `python tools/testing/make_save100.py --check`. It should print
-   `100.0%` and `LSW1 chapters done: 18 of 18`. The load screen also shows **Progress: 100.0%**.
+The file is written unencrypted, and PARAM.SFO says so, so PPSSPP hands it to the game as it is. The game's own
+next save is encrypted as usual. A real PSP may not accept the unencrypted file: use it in PPSSPP.
+
+Tested on the v0.4.0 Setup build, PPSSPP 1.20.4:
+- the built save loads with 622 of 622 points, 99 gold bricks and all 18 LSW1 records;
+- the game's own recount (closing a shop) gives the same 622 and 99;
+- the game's re-saved, encrypted file loads back the same.
 
 ### What the save has
 
-- **LSW2:** the progress of a 100% LSW2 save (levels, characters, extras, gold bricks, studs).
+- **LSW2:**
+  - every chapter finished in story and free play, with True Jedi and all minikits;
+  - the bonus chapters and the six timed challenges done;
+  - the three Super Story records;
+  - all characters and extras;
+  - 99 gold bricks and 4,000,000,000 studs;
+  - the ten Bounty Hunter missions.
+
+  Options, custom character names, time played and the "tip seen" flags stay at new-game values, so tips still
+  show.
 - **LSW1:**
   - every chapter unlocked and finished in story and free play, with True Jedi and all minikits;
   - the bonus level finished;
@@ -198,12 +205,12 @@ whether it is already known. These rules keep its reports useful.
 - **The player's description is the source.** The agent may add what a capture clearly shows (for example, which
   characters are on screen), but it must mark guesses as guesses ("looks like", "possibly the same cause as #29").
 - **Do not decide pass or fail from a picture alone.** Pictures illustrate a report. To *check* a fix, read memory
-  through the debugger (for example `make_save100.py --check`), or use the test scripts in
+  through the debugger, or use the test scripts in
   `work/lsw1_levels/build/test` that check data.
 - **Capture the window from the operating system,** with display scaling handled, and look at the capture before
   attaching it.
 - **Do not press buttons in the game while the player is playing,** and do not close or restart their emulator
-  without asking. Tools that write memory (like the 100% save) are run only when the player asks.
+  without asking. Tools that change memory or saves (like the 100% save) are run only when the player asks.
 - **Use the debugger instance's own port,** and never run two test emulators against the same memory stick at the
   same time.
 - **No game data in issues or commits:** no extracted files, dumps or save states. Text and window captures only.
