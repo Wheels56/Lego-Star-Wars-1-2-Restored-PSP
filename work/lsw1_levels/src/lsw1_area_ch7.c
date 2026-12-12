@@ -176,8 +176,8 @@ extern void GAMEL1S_special_show(u32 *h, u32 on);              /* 0x15f78 */
 #define L1C_ANAKIN_JEDI 91                                       /* LSW2 id of anakin_jedi */
 #define CHAR_TYPE(c) (*(volatile s16 *)((u8 *)(c) + 0xf22))
 static u8 vc_end; static u8 *vc_ff;
-void lsw1_a318_start(u8 *area) { TT_vader_c_start(area); vc_end = 0; vc_ff = 0; }
-void lsw1_a318_init(u8 *area) { (void)area; TT_vader_c_init(); vc_end = 0; }
+void lsw1_a318_start(u8 *area) { TT_vader_c_start(area); vc_end = 0; vc_ff = 0; lsw1_hit_victim = lsw1_hit_by = 0; }
+void lsw1_a318_init(u8 *area) { (void)area; TT_vader_c_init(); vc_end = 0; lsw1_hit_victim = lsw1_hit_by = 0; }
 void lsw1_a318_frame(u8 *area)
 {
     int k;
@@ -187,7 +187,11 @@ void lsw1_a318_frame(u8 *area)
     if (L1_VAR(vc_ff) != 1.0f) return;
     for (k = 0; k < 2; k++) {
         u8 *v = GAMEL1_players[k], *by;
-        if (!v || !L1_CHAR_DEAD(v)) continue;
+        if (!v) continue;
+        if (!L1_CHAR_DEAD(v)) {           /* a hit that did not kill is not the killer of a later death (LSW1 decides in the hit) */
+            if ((u32)v == lsw1_hit_victim) lsw1_hit_victim = lsw1_hit_by = 0;
+            continue;
+        }
         by = (u32)v == lsw1_hit_victim ? (u8 *)lsw1_hit_by : 0;
         if (by && by != GAMEL1_players[0] && by != GAMEL1_players[1]) continue;   /* killed by no player: LSW1 goes on as usual */
         vc_end = 1;
