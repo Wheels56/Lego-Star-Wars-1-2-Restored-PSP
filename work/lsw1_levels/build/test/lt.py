@@ -98,6 +98,15 @@ def stage_newgame():
     f.wait_frames(200); shot(f, '01_hub_newgame')
     note('new game -> hub', area(f) == HUB, area=area(f), pos=pos(f))
 
+def stage_loadgame():
+    """as stage_newgame, but the title menu's default entry: with a save on the memory stick that is Load (slot 1), so the game
+    comes back with its saved progress (stage_newgame's "up" moves to New Game). shop_save.py restarts this way."""
+    f = attach()
+    f.wait_frames(1000, timeout=90); f.press("cross"); f.wait_frames(240); f.press("cross")
+    f.wait_until(lambda: (f.press("cross", wait=False), f.wait_frames(45), f.player() > 0x08800000)[2], timeout=180, poll=0, desc="spawn")
+    f.wait_frames(200)
+    note('load game -> hub', area(f) == HUB, area=area(f), pos=pos(f))
+
 def stage_info():
     f = attach(); note('info', True, area=area(f), pos=pos(f), next=hex(f.read_u32(NEXT_LEVEL)), menu=f.menu_depth())
     if len(sys.argv) > 2: shot(f, sys.argv[2])
