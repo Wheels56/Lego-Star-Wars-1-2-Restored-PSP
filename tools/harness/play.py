@@ -51,6 +51,19 @@ def _quads(blk):
         p += 20 + 100 * cnt
 
 
+def _wall_lines(ter):
+    """LSW1 wall polylines: after each 0x12345678 marker word before the block directory, a point count and that many
+    (x, y, z) points; the polyline is cut into 16-point chunks whose first 4 points carry the chunk's bounding box
+    (xmin, xmax, zmin, zmax) in y - the points themselves lie at y 0 (floor level of the outline)"""
+    d0 = struct.unpack_from('<I', ter, 0)[0] * 2; mk = struct.pack('<I', 0x12345678); out = []
+    for m in range(4, d0 - 7, 4):
+        if ter[m:m + 4] != mk: continue
+        n, = struct.unpack_from('<I', ter, m + 4)
+        if not 1 < n < 20000 or m + 8 + 12 * n > d0: continue
+        out.append([(struct.unpack_from('<f', ter, m + 8 + 12 * k)[0], struct.unpack_from('<f', ter, m + 8 + 12 * k + 8)[0]) for k in range(n)])
+    return out
+
+
 class Nav:
     """height grid of one area: floor height per cell (None = no floor), blocked cells"""
     def __init__(self, ter, platforms=True):
@@ -68,6 +81,11 @@ class Nav:
         for q in floors: self._fill(q)
         self.block = set()
         for q in walls: self._wall(q)
+        self.lines = _wall_lines(ter)
+        for line in self.lines:
+            for a, b in zip(line, line[1:]):
+                y = 0.0
+                self._wall([(a[0], y - 1, a[1]), (a[0], y + 3, a[1]), (b[0], y + 3, b[1]), (b[0], y - 1, b[1])], floor_any=True)
 
     @classmethod
     def for_area(cls, name, **kw):
@@ -97,7 +115,7 @@ class Nav:
                     y = l1 * a[1] + l2 * b[1] + l3 * c[1]
                     if (i, j) not in self.h or y > self.h[(i, j)]: self.h[(i, j)] = y
 
-    def _wall(self, q):
+    def _wall(self, q, floor_any=False):
         ylo, yhi = min(v[1] for v in q), max(v[1] for v in q)
         a, b = min(q, key=lambda v: (v[0], v[2])), max(q, key=lambda v: (v[0], v[2]))
         L = math.hypot(b[0] - a[0], b[2] - a[2]); n = max(1, int(L / (CELL / 2)))
@@ -108,7 +126,7 @@ class Nav:
                 for dj in range(-r, r + 1):
                     c = (ci + di, cj + dj); fy = self.h.get(c)
                     if fy is None: continue
-                    if ylo < fy + BODY[1] and yhi > fy + BODY[0] and math.hypot(di, dj) * CELL <= RADIUS + CELL / 2: self.block.add(c)
+                    if (floor_any or ylo < fy + BODY[1] and yhi > fy + BODY[0]) and math.hypot(di, dj) * CELL <= RADIUS + CELL / 2: self.block.add(c)
 
     def free(self, c): return c in self.h and c not in self.block
 
@@ -162,6 +180,79 @@ class Nav:
             while j > i + 1 and not self._clear(pts[i], pts[j]): j -= 1
             out.append(pts[j]); i = j
         return out
+
+
+def parse_ai2(d):
+    """LevelPath section of an LSW1 .ai2 (version 14): the AI's route graph, drawn by the level's makers.
+    0x18 u16 links, u16 nodes; links of 22 bytes (u8 node a, u8 node b, 8 bytes, u16 heading, u16, f32 length x2);
+    4 bytes; nodes: f32 pos[3], f32 extent[3], u16 link count, 5 bytes, u8 name length (+ name + 3 floats when set),
+    u16 link ids (padded to 4 bytes), u32, u32 tag length + tag (the tag names the NEXT node: DOOR1_A, LIFT1_B ...)"""
+    assert d[8:17] == b'LevelPath', 'not a LevelPath .ai2'
+    nl, nn = struct.unpack_from('<HH', d, 0x18)
+    links = [struct.unpack_from('<BB', d, 0x1c + 22 * k) + struct.unpack_from('<f', d, 0x1c + 22 * k + 14) for k in range(nl)]
+    o = 0x1c + 22 * nl + 4; nodes = []; tag = ''
+    for i in range(nn):
+        pos = struct.unpack_from('<3f', d, o); n, = struct.unpack_from('<H', d, o + 24); o += 26
+        l1 = d[o + 5]; o += 6; name = ''
+        if l1: name = d[o:o + l1].split(b'\0')[0].decode('latin-1'); o += l1 + 12
+        ls = struct.unpack_from('<%dH' % n, d, o); o += 2 * n + (2 if n & 1 else 0)
+        l2, = struct.unpack_from('<I', d, o + 4); o += 8
+        nodes.append(dict(pos=pos, links=ls, name=name, tag=tag))
+        tag = d[o:o + l2].split(b'\0')[0].decode('latin-1') if 0 < l2 < 64 else ''; o += l2 if l2 < 64 else 0
+    for a, b, _ in links: assert a < nn and b < nn
+    return nodes, links
+
+
+class GraphNav:
+    """routes on the AI graph: start -> nearest node, graph A*, nearest node -> goal. Links that the player could not
+    walk (a shut door, a lift that is not there) get a cost penalty so the next plan avoids them."""
+    def __init__(self, nodes, links):
+        self.nodes, self.links = nodes, links; self.penalty = {}
+        self.adj = {i: [] for i in range(len(nodes))}
+        for k, (a, b, L) in enumerate(links): self.adj[a].append((b, k)); self.adj[b].append((a, k))
+
+    @classmethod
+    def for_area(cls, name):
+        man = json.load(open(os.path.join(ROOT, 'work', 'lsw1_levels', 'build', 'manifest.json')))
+        a = next(a for a in man['areas'] if a['name'].lower() == name.lower()); rel = a['src_dir'].replace('\\', '/')
+        for base in (os.path.join(ROOT, 'LSW1-PSP', 'work', 'lsw1'), os.path.expanduser('~/dev/lsw-work/root/LSW1-PSP/work/lsw1')):
+            f = os.path.join(base, rel, 'ai', a['name'].lower() + '.ai2')
+            if os.path.exists(f): return cls(*parse_ai2(open(f, 'rb').read()))
+        raise FileNotFoundError(name + '.ai2')
+
+    def xz(self, i): p = self.nodes[i]['pos']; return p[0], p[2]
+    def nearest(self, x, z, k=1):
+        return sorted(range(len(self.nodes)), key=lambda i: math.hypot(self.xz(i)[0] - x, self.xz(i)[1] - z))[:k]
+    def find(self, tag): return next(i for i, n in enumerate(self.nodes) if n['tag'] == tag)
+
+    def path(self, start, goal):
+        s = self.nearest(*start)[0]; g = self.nearest(*goal)[0]
+        dist = {s: 0}; came = {s: None}; q = [(0, 0, s)]
+        while q:
+            _, d, c = heapq.heappop(q)
+            if c == g: break
+            if d > dist[c]: continue
+            for n, k in self.adj[c]:
+                nd = d + self.links[k][2] + self.penalty.get(k, 0)
+                if nd < dist.get(n, 1e18): dist[n] = nd; came[n] = (c, k); heapq.heappush(q, (nd + math.dist(self.xz(n), self.xz(g)), nd, n))
+        if g not in came: return None
+        out = []; c = g; self.last_links = []
+        while c is not None:
+            out.append(self.xz(c)); prev = came[c]
+            if prev: self.last_links.append(prev[1])
+            c = prev[0] if prev else None
+        out = out[::-1]; self.last_links = self.last_links[::-1]
+        if math.dist(start, out[0]) < 0.3: out = out[1:]
+        return [start] + out + ([goal] if math.dist(goal, out[-1] if out else start) > 0.05 else [])
+
+    def learn_block(self, x, z, r=None):
+        """penalise the graph link closest to (x, z)"""
+        def segd(k):
+            a, b = self.xz(self.links[k][0]), self.xz(self.links[k][1]); vx, vz = b[0] - a[0], b[1] - a[1]
+            t = max(0, min(1, ((x - a[0]) * vx + (z - a[1]) * vz) / max(1e-9, vx * vx + vz * vz)))
+            return math.hypot(a[0] + t * vx - x, a[1] + t * vz - z)
+        k = min(range(len(self.links)), key=segd); self.penalty[k] = self.penalty.get(k, 0) + 50
+        return k
 
 
 class Bot:
@@ -228,12 +319,24 @@ class Bot:
                 self.samples.append((sx, sy, q[0] - p[0], q[2] - p[2]))
                 if math.hypot(q[0] - p[0], q[2] - p[2]) < 0.004: still += 1
                 else: still = 0
-                if still >= 6:                                  # stuck: learn the obstacle ahead, back off, re-plan
+                if still >= 6:                                  # stuck: do what a player does, then give up on this leg
                     ahead = (q[0] + 0.18 * dx / max(1e-6, math.hypot(dx, dz)), q[2] + 0.18 * dz / max(1e-6, math.hypot(dx, dz)))
+                    self.unstick_tries = getattr(self, 'unstick_tries', 0) + 1
+                    if self.unstick_tries <= 2:                 # 1-2: use the Force on what is in the way (hold circle
+                        self.note(ev='stuck', at=[round(v, 2) for v in q], action='force')   # facing it), let it finish
+                        self.f.stick(sx * 0.3, sy * 0.3); self.wait(4); self.f.stick(0, 0)
+                        self.f.hold('circle'); self.wait(150); self.f.hold('circle', False); self.wait(90)
+                        still = 0; continue
+                    if self.unstick_tries == 3:                 # 3: hit it and jump (boxes, breakable bricks)
+                        self.note(ev='stuck', at=[round(v, 2) for v in q], action='attack')
+                        for _ in range(4): self.press('square', 4); self.wait(10)
+                        self.press('cross', 4); self.f.stick(sx, sy); self.wait(20)
+                        still = 0; continue
                     if self.nav: self.nav.learn_block(*ahead)
                     self.note(ev='stuck', at=[round(v, 2) for v in q], blocked=[round(v, 2) for v in ahead])
-                    self.f.stick(-sx, -sy); self.wait(8); self.f.stick(0, 0)
+                    self.f.stick(-sx, -sy); self.wait(8); self.f.stick(0, 0); self.unstick_tries = 0
                     return False, self.pos()
+                if still == 0: self.unstick_tries = 0
         self.f.stick(0, 0)
         return False, self.pos()
 
