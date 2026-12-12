@@ -63,4 +63,5 @@ wrap 0x000f56e0 lsw1_autohint_pre,lsw1_autohint_post   # per-frame jal 0x1444e0 
 wrap 0x0012ff88 lsw1_surfaces_area,-      # area start 0x12f958, near its end: LSW1's ground table in LSW1's areas and the Diner, LSW2's elsewhere
 wrap 0x000f50e8 lsw1_hubnum_pre,lsw1_hubnum_post   # stud update 0x1d8470: in the Diner with the hub's level number (lsw1_flow.c)
 wrap 0x000f66fc lsw1_hubnum_pre,lsw1_hubnum_post   # (second caller of 0x1d8470)
-wrap 0x00144000 lsw1_hubnum_pre,lsw1_hubnum_post   # HUD 0x142f40 (True Jedi meter or the hub's stud total)
+wrap 0x000f506c lsw1_hubnum_pre,lsw1_hubnum_post   # HUD 0x143bc4 (True Jedi meter or the hub's stud total)
+wrap 0x000f5864 lsw1_hubnum_pre,lsw1_hubnum_post   # stud collect 0x1d8cf0 (-> 0x141384 -> 0x13dde0: to the saved total in the hub)

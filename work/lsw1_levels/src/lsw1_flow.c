@@ -238,8 +238,9 @@ static u8 hint_saved;
  * area 59 is loaded under the last level played, so the Diner ran its studs and HUD as that level (True Jedi meter,
  * studs counted for the level instead of going to the saved total SAVE +0x3cc). The number is also an index into the
  * level table and decides how doors are entered (a Diner reporting 28 everywhere entered no chapter door), so the
- * Diner keeps its own number and reports the hub's only while the engine runs its stud code (0x1d8470 per frame:
- * pickups 0x1d86b4 / 0x1d7f70, 0x205e4c, 0x13dde0 via 0x141384) and the HUD (0x142f40: 0x143ae0 / 0x143b48).
+ * Diner keeps its own number and reports the hub's only while the engine runs its per-frame stud code (stud update
+ * 0x1d8470, calls 0xf50e8 / 0xf66fc; stud collect 0x1d8cf0 -> 0x141384 -> 0x13dde0, call 0xf5864) and its HUD
+ * (0x143bc4, call 0xf506c: the meter is drawn from the level's own record, not only by the == 28 tests in 0x142f40).
  * Owner-tested 2026-12-11 (hub HUD, studs added to the total). lsw1_diner_hub = 0 turns it off (A/B). */
 volatile s32 lsw1_diner_hub = 1;
 static u8 *hubnum_area; static s32 hubnum_saved, hubnum_depth;
