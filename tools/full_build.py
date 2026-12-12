@@ -398,11 +398,12 @@ class Build:
         """--hd: the HD variant's two data changes (work/hd_tex/tools patch_pool.py / patch_lobby.py): a larger fixed
         character pool (ratio from build_hd.py) and its own co-op lobby names."""
         import pspelf
-        d = bytearray(eb); va, stock = 0x25bf74, 0x559999
+        d = bytearray(eb); va, stock, lsw1 = 0x25bf74, 0x559999, 0x859999    # lsw1: the LSW1 port's level pool (+3 MB,
         off = next(p['off'] + va - p['vaddr'] for p in pspelf.parse(d)['ph'] if p['type'] == 1 and p['vaddr'] <= va < p['vaddr'] + p['filesz'])
-        if struct.unpack_from('<I', d, off)[0] != stock: raise BuildError('hd: character pool word is not stock')
+        cur = struct.unpack_from('<I', d, off)[0]                        # work/lsw1_levels/tools/post_pool.py: the podrace needs it)
+        if cur not in (stock, lsw1): raise BuildError('hd: pool word is 0x%x, neither stock nor the LSW1 port\'s' % cur)
         ratio = float(open(os.path.join(self.work, 'hd', 'pool_ratio.txt')).read().strip())
-        struct.pack_into('<I', d, off, (int(stock * ratio) + 15) & ~15)
+        struct.pack_into('<I', d, off, (cur + int(stock * (ratio - 1.0)) + 15) & ~15)   # the HD characters' growth on top
         for old, new in ((b'STARWARS\x00', b'STARWHD0\x00'), (b'STARWDL2\x00', b'STARHDL2\x00')):
             if d.count(old) != 1: raise BuildError('hd: lobby string %r found %d times' % (old, d.count(old)))
             i = d.index(old); d[i:i + len(new)] = new

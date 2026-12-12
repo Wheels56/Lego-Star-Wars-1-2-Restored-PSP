@@ -13,6 +13,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(
 import pspelf
 
 VADDR, STOCK = 0x25bf74, 0x559999
+LSW1 = 0x859999                      # the LSW1 port's level pool (+3 MB, work/lsw1_levels/tools/post_pool.py: the podrace needs it)
 
 
 def file_offset(d, va):
@@ -26,8 +27,8 @@ def main():
     ap = argparse.ArgumentParser(); ap.add_argument('src'); ap.add_argument('dst'); ap.add_argument('--ratio', type=float, required=True)
     a = ap.parse_args(); d = bytearray(open(a.src, 'rb').read()); off = file_offset(d, VADDR)
     cur = struct.unpack_from('<I', d, off)[0]
-    if cur != STOCK: sys.exit('unexpected pool size 0x%x at file offset 0x%x (expected 0x%x)' % (cur, off, STOCK))
-    new = (int(STOCK * a.ratio) + 15) & ~15
+    if cur not in (STOCK, LSW1): sys.exit('unexpected pool size 0x%x at file offset 0x%x (expected 0x%x or 0x%x)' % (cur, off, STOCK, LSW1))
+    new = (cur + int(STOCK * (a.ratio - 1.0)) + 15) & ~15          # the HD characters' growth on top of the current pool
     struct.pack_into('<I', d, off, new); open(a.dst, 'wb').write(d)
     print('character pool 0x%x -> 0x%x (+%d bytes) at file offset 0x%x' % (cur, new, new - cur, off))
 
