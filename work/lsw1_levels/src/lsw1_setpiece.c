@@ -1578,6 +1578,10 @@ static void l1s_246_area_start(void)            /* LSW1 0x247140 minus the strea
 
 /* ================================================================ Kamino_F (247; LSW1 58) frame 0x254e30: rain only */
 void lsw1_a247_frame(u8 *area) { (void)area; l1s_rain(); }
+/* LSW1 area (re)start switch 0x23ac70 (run by the reset 0x224ee4 on every load and restart; PSP: the record's _init):
+ * Kamino_F resets its lift, 0x292860(0, "lift_up") */
+extern void GAMEL1_obstacle_reset(u8 *area, u8 *obstacle, const char *name, s32 mode);   /* 0x187e10 */
+void lsw1_a247_init(u8 *area) { GAMEL1_obstacle_reset(area, 0, "lift_up", 0); }
 
 /* ================================================================ Negotiations_A (199) start 0x241808 tail
  * If cut 5 (ep1_failedneg_intro3; LSW1 cut table 0x36a0d0 stride 0x40, name ptr 0x3cf5a8 at 0x36a210) ran this level

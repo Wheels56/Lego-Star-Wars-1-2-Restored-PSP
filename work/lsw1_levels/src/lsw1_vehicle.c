@@ -184,7 +184,16 @@ s8 l1v_ga_st;                                               /* LSW1 state byte 0
  * a restart - the death state and the players' placement too - belongs in _init; the LSW1 state of an area load stays in
  * _start (the hint, Gunship_A's checkpoint byte). */
 void lsw1_a265_start(u8 *area) { l1v_ga_st = 0; l1v_last_door = 0; l1v_las_start(area, l1v_las_a, 14); }
-void lsw1_a265_init(u8 *area) { (void)area; l1v_death_reset(); l1v_las_init(0); }
+/* LSW1 area (re)start switch 0x23ac70 (every load and restart, PSP: _init), Gunship_A case: a passed checkpoint (state 1)
+ * becomes 2, and after the checkpoint door was used the area's gizmo chain 0 is set to step 2 (0x291ea0(area, 0, 2, 1)) */
+extern void GAMEW_gizmo_state(u8 *area, s32 set, s32 state, s32 mode);    /* 0x188c9c = LSW1 0x291ea0 */
+extern void GAMEL1_obstacle_reset(u8 *area, u8 *obstacle, const char *name, s32 mode);   /* 0x187e10 = LSW1 0x292860 */
+void lsw1_a265_init(u8 *area)
+{
+    l1v_death_reset(); l1v_las_init(0);
+    if (l1v_ga_st == 1) l1v_ga_st = 2;
+    if (l1v_last_door) GAMEW_gizmo_state(area, 0, 2, 1);
+}
 void lsw1_a265_frame(u8 *area)
 {
     int k;
@@ -206,6 +215,7 @@ void lsw1_a265_frame(u8 *area)
  * +0x18 0x24aa10, +0x24 hud 0x2554a0. */
 static u8 *gb_poop, *gb_cube[12], *gb_gun[8];
 static u32 gb_poop_h[2][3];                                    /* the poop gadget's objects, hidden at start */
+static u32 gb_globe[2][3];                                     /* globe2 / globe3 (LSW1 0x54a950 / 0x54a95c) */
 s8 l1v_gb_st, l1v_gb_sub;                                       /* LSW1 0x54a500, 0x54a501 */
 float l1v_gb_cd, l1v_gb_subt, l1v_gb_clock;                         /* 0x54a5ec countdown, 0x54a598, area clock 0x5478a0 */
 float l1v_cd_pulse;                                            /* LSW1 0x367410 */
@@ -225,11 +235,19 @@ void l1v_266_start(u8 *area)
         GAMEL1_special_obj(*(void *volatile *)(area + 0x144), gb_poop_h[i], poop_obj[i], 1);
         if (gb_poop_h[i][0]) GAMEL1V_show_special(gb_poop_h[i], 0);
     }
+    for (i = 0; i < 2; i++) {                                  /* LSW1 0x24a638 / 0x24a654: 0x114bd8(scene, h, "globe2"/"globe3", 1) */
+        gb_globe[i][0] = gb_globe[i][1] = gb_globe[i][2] = 0;
+        GAMEL1_special_obj(*(void *volatile *)(area + 0x144), gb_globe[i], i ? "globe3" : "globe2", 1);
+    }
     l1v_gb_st = 0; l1v_gb_sub = 0; l1v_gb_cd = 0.0f; l1v_gb_subt = 0.0f; l1v_gb_clock = 0.0f; l1v_last_door = 0;
 }
 void lsw1_a266_init(u8 *area)
 {
-    (void)area;
+    int i;
+    /* LSW1 area (re)start switch 0x23ac70, Gunship_B case: the poop gadget back to its start (0x292860(poop, 0)) and
+     * globe2 / globe3 hidden (0x114e50(h, 0) when handle[1] != 0); its 0x3606ac |= 0x40 is in the PSP death restart (0xe7) */
+    if (gb_poop) GAMEL1_obstacle_reset(area, gb_poop, 0, 0);
+    for (i = 0; i < 2; i++) if (gb_globe[i][1]) GAMEL1V_show_special(gb_globe[i], 0);
     l1v_death_reset();
     l1v_gb_st = 0; l1v_gb_sub = 0; l1v_gb_cd = 0.0f; l1v_gb_subt = 0.0f; l1v_gb_clock = 0.0f;
     l1v_las_init(1);
