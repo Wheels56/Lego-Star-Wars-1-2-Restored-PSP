@@ -4,7 +4,8 @@ Legend: [x] done and verified, [~] done, limits stated, [ ] open. Verification i
 Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported).
 
 Since the move to the Mac (2026-12-11): open items and their state are kept in REVIEW_2026-12-11.md (the owner's first
-play test) and REVIEW_2026-12-12.md (five audits: scripts / AI, doors / flow, level parity, rendering, tests / release).
+play test) and REVIEW_2026-12-12.md (five audits: scripts / AI, doors / flow, level parity, rendering, tests / release,
+then three review rounds; each item there carries its evidence and state). The sections below are the state of 2026-12-10.
 
 ## Content
 - [x] All 91 LSW1 areas + endings load; placed studs, hearts, minikits from the .cns files; sounds (own track table)
