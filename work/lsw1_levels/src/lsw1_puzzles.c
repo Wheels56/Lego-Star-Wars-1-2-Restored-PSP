@@ -440,9 +440,13 @@ void l1p_255_start(u8 *area)                                  /* LSW1 0x2df9e0 *
     fb.i1 = fb.i2 = -1; fb.mixed = -1;
     fbc_start(area);
 }
+/* LSW1 area (re)start switch 0x23ac70, Factory_B case: 0x2adf00(0x33) starts cut 51, the conveyor, every load and restart.
+ * It is an in-game cut (LSW1 record +0x3c = 0; the installer gives its .txt in_game), so it runs in the background. */
+static u8 fbc_play;
 void l1p_255_init(u8 *area)                                   /* LSW1 0x255060 -> 0x2e03a8 */
 {
     (void)area;
+    fbc_play = 1;                                             /* started on the next frame, as the podrace's entry cuts */
     fb.mixdone = 0; fb.wait = 0; fb.mixing = 0; fb.right = 0;
     fb.v_stop = var_find("ConveyorStopped");
 }
@@ -534,7 +538,10 @@ static void fb_frame(void)                                    /* LSW1 0x2dfe68 *
 }
 void l1p_255_frame(u8 *area)                                  /* LSW1 0x2550a8 */
 {
-    (void)area;
+    if (fbc_play) {
+        fbc_play = 0;
+        if (GAMEL1_cut_find(area, "ep2_droidfactory_conveyor")) GAMEL1_play_cut(0, area, "ep2_droidfactory_conveyor");
+    }
     fbc_frame();
     fb_frame();
     if (l1p_fb_conveyor != 2) GAMEL1P_sfx("FacB_BeltLp", 0);

@@ -127,7 +127,7 @@ def sprite772_ext(m, recs):
     return max(math.hypot(Z[0] * kx, Z[1] * ky) for _, Z, *_ in recs) * S * n
 
 
-def encode_sprite_mesh(strips, hdr, xf, pre_, post_):
+def encode_sprite_mesh(strips, hdr, xf, pre_, post_, rgb1x=False):
     """Billboard mesh (SPRITE_VTYPE) for the per-frame hook (work/lsw1_levels/pending/sprites/l1sprites.c).
     Vertex area: 3 dummy vertices (copies of vertex 0) + buffer A (4 vertices per sprite, ST 00 10 01 11).
     List: native fixed layout (TEXSCALE/OFFSET, VTYPE at +0x14, BASE/VADDR/PRIM at +0x18..+0x20) where the first VADDR
@@ -145,7 +145,9 @@ def encode_sprite_mesh(strips, hdr, xf, pre_, post_):
     for (x, y, z, u, v, c) in (q[:6] for q in allv):
         rec = bytearray(vsz)
         struct.pack_into('<hh', rec, F['uv'][0], int(round((u - u0) / su * 32767)), int(round((v - v0) / sv * 32767)))
-        r_, g_, b_, a_ = [min(255, q * 2) for q in c]; struct.pack_into('<I', rec, F['c'][0], r_ | g_ << 8 | b_ << 16 | a_ << 24)
+        r_, g_, b_, a_ = [min(255, q * 2) for q in c]
+        if rgb1x: r_, g_, b_ = c[:3]                       # OVERBRIGHT: the PS2 colour, doubled by the GE (TFUNC x2)
+        struct.pack_into('<I', rec, F['c'][0], r_ | g_ << 8 | b_ << 16 | a_ << 24)
         struct.pack_into('<fff', rec, F['p'][0], *xf(x, y, z))
         blk += rec
     blk += bytes((-len(blk)) % 4)
@@ -214,7 +216,11 @@ def sprite_parts(objs, insts, mats, parts, obj_parts, norm):
                     struct.pack_into('<3f', hdr, 0x24, *bc); struct.pack_into('<3f', hdr, 0x30, *bh)
                     xf = lambda x, y, z, c=cen, s_=sc: ((x - c[0]) / s_[0], (y - c[1]) / s_[1], (z - c[2]) / s_[2])
                     pre_, post_ = matfix_blend_cmds(M, SPRITE_VTYPE)
-                    blk, org, va = encode_sprite_mesh(strips, bytes(hdr), xf, pre_, post_)
+                    # sprite colours above 0x80 (cruiser_c): as OVERBRIGHT meshes, PS2 colour + TFUNC colour doubling
+                    ob = (OVERBRIGHT and M['tex'] >= 0 and M.get('blend') != 4 and not any((w >> 24) == 0xc9 for w in pre_)
+                          and any(max(r_[4][:3]) > 0x80 for r_ in rr))
+                    if ob: pre_ = [0xc9010100] + list(pre_); post_ = list(post_) + [0xc9000100]
+                    blk, org, va = encode_sprite_mesh(strips, bytes(hdr), xf, pre_, post_, rgb1x=ob)
                     vb = blk[va:va + 80 * len(rr)]
                     parts.append(dict(obj=k, mat=mi, strips=strips, block=(blk, org), only_inst=ii,
                                       sprite=dict(prog=prog, recs=[(P, Z, first) for P, Z, first, *_ in rr],

@@ -8,7 +8,8 @@ S = {l.split()[1]: int(l.split()[0], 16) for l in open('work/inject/out_lsw1/blo
 f = C.start(); aid = C.AREA['podrace_b']['id']; f.write_u32(lt.NEXT_LEVEL, aid); lt.wait_area(f, aid, 150, presses_max=0)
 sys.path.insert(0, os.path.join('tools', 'harness'))
 import splines
-PTS = {i: splines.find('work/lsw1_levels/build/lsw1/psc/%s.psc' % n, 'sock_mid_00') for i, n in ((224, 'podrace_b'), (225, 'podrace_c'), (226, 'podrace_a'))}
+PSC = next(d for d in ('work/lsw1_levels/build/lsw1/psc', os.path.expanduser('~/dev/lsw-work/root/work/lsw1_levels/build/lsw1/psc')) if os.path.exists(os.path.join(d, 'podrace_b.psc')))   # Windows build in the repo, Mac build under the work root
+PTS = {i: splines.find('%s/%s.psc' % (PSC, n), 'sock_mid_00') for i, n in ((224, 'podrace_b'), (225, 'podrace_c'), (226, 'podrace_a'))}
 t0 = time.time(); last = None; areas = []; g_slow = {224: int(os.environ.get('SLOW_B', 100)), 225: int(os.environ.get('SLOW_C', 999)), 226: int(os.environ.get('SLOW_A', 999))}
 try:
     while time.time() - t0 < float(os.environ.get('SECS', 900)):

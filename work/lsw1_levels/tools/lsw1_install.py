@@ -387,6 +387,10 @@ def main():
     # ---- cutscenes (.cut identical format; txt filtered; audio converted by tools/cutaudio.py on the PC) ------------
     cut_tracks = set()
     need_audio = {}
+    # LSW1 cut record +0x3c bits 0-1 = a cutscene (camera, players held); 0 = played in the game world (podrace avalanche /
+    # mushroom1 / mushroom2, Factory_B's conveyor). The PSP's cut keyword in_game (0x19f07c) clears the same bits (+0x48 &=
+    # ~3): without it those cuts took the camera and the players.
+    in_game = {e['name'].split('\\')[-1].lower() for e in CT if not int(e['words'][14], 16) & 3}
     for c in sorted(cut_used):
         src = lsw1_src('cut/' + c)
         if not os.path.exists(src + '.cut'): print('  missing cut', c); continue
@@ -394,6 +398,7 @@ def main():
         t = open(src + '.txt', 'rb').read().decode('latin-1') if os.path.exists(src + '.txt') else ''
         lines = [ln for ln in t.replace(CR, '').split(LF) if not re.match(r'\s*(actor=|fpsec=|draw_world)', ln, re.I)]
         if c in level_intro: lines.insert(0, 'level_intro')
+        if c.lower() in in_game: lines.append('in_game'); report.setdefault('cut_in_game', []).append(c)
         track, hold = I.CUT_AUDIO.get(c, (None, False))
         if hold: lines.append('holdaudio')               # the next chained cut keeps this cut's audio playing
         if track: need_audio[track] = True
