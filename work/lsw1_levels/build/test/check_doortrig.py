@@ -1,5 +1,5 @@
 """LSW1 door-trigger check (memory + teleport only, no presses): area, door, pad.
-P1 is teleported onto one pad; the partner AI must walk onto the other pad (jedi.scp: PlayerOnDoorTrigger ->
+P1 is teleported onto one pad and the partner into the same room; the partner AI must walk onto the other pad (jedi.scp: PlayerOnDoorTrigger ->
 GoToDoorTrigger) and the door must unlock/open. Prints pad +0x24 states, door +0x8b (locked bit 2) / +0x24.
 usage: check_doortrig.py [area door pad [time]]  (default negotiations_a mini_door1 mini_pad_1 40)"""
 import os, sys, time, struct
@@ -24,11 +24,16 @@ print('door', hex(d or 0), 'pad', hex(p or 0))
 if not d or not p: print('RESULT: FAIL (gizmo missing)'); sys.exit(1)
 st = lambda g: (f.read_u32(g + 0x24), (f.read_u32(g + 0x88) >> 24) & 0xff)
 pos, sub = gpos(f, p); print('pad pos', [round(x, 2) for x in pos], 'sub', hex(sub), 'door', st(d), 'pad', st(p))
-f.teleport(pos[0], pos[1] + 0.2, pos[2], hold=1.0)
-t0 = time.time(); ok = False
+# the partner into the pad's room as well (it cannot follow through a locked door, e.g. Negotiations A's C3PO_door_02),
+# 1.5 behind the pad, then P1 onto the pad
+c2 = f.read_u32(0x2498dc + 4)
+if c2 > 0x08800000:
+    for n_, v_ in enumerate((pos[0], pos[1] + 0.05, pos[2] - 1.5)): f.write_u32(c2 + 0x6c + 4 * n_, struct.unpack('<I', struct.pack('<f', v_))[0])
+f.teleport(pos[0], pos[1] + 0.05, pos[2], hold=0.3)    # once: P1 stands on the pad as a player would (re-teleporting
+t0 = time.time(); ok = False                            # every second lifted him off: the pad never got past state 1)
+others = [g for g in (gizmo(f, pad[:-1] + c) for c in 'abcdef12' if pad[:-1] + c != pad) if g]
 while time.time() - t0 < limit:
-    f.teleport(pos[0], pos[1] + 0.2, pos[2], hold=0.3)   # keep P1 on the pad (a player would stand there)
-    print('t=%2d door %s pad %s' % (time.time() - t0, st(d), st(p)), flush=True)
+    print('t=%2d door %s pad %s P1 %s others %s' % (time.time() - t0, st(d), st(p), lt.pos(f), [st(g)[0] for g in others]), flush=True)
     if st(d)[0] != 0 or not (st(d)[1] & 2): ok = True; break
     time.sleep(1)
 __import__('killmine').killmine()

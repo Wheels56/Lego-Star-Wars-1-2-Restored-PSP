@@ -28,6 +28,9 @@ void *memset(void *, int, unsigned);
 #define GZ_STATE(g)  (*(volatile s32 *)((u8 *)(g) + 0x24))   /* 0 start/closed, 2 end/open (0x1880f8, 0x1b5c80) */
 #define GZ_OPENER(g) (*(u8 *volatile *)((u8 *)(g) + 0x38))   /* char that opened it (0x1b5d10) */
 #define GZ_OPEN(g)   ((g) && GZ_STATE(g) != 0)
+/* a pad counts while somebody is on it: LSW1 obstacle +0x18 & 0x80 is set on contact and cleared when he leaves (0x293764);
+ * PSP pad states 0 up, 1 going down, 2 down, 3 coming back up (~16 frames after the last one stepped off, measured) */
+#define GZ_PRESSED(g) ((g) && (GZ_STATE(g) == 1 || GZ_STATE(g) == 2))
 #define CR_POS(cr)   ((float *)((u8 *)(cr) + 0x130))
 
 static u8 *cr_char(u8 *cr) { u8 **pp; if (!cr) return 0; pp = *(u8 ***)(cr + 0xac); return pp ? *pp : 0; }
@@ -89,7 +92,7 @@ static void dt_frame(float dt)
         for (k = 0; k < d->npads; k++) { t->resv[k] -= dt; if (t->resv[k] < 0.0f) t->resv[k] = 0.0f; }
         if (t->done) continue;
         if (GAME_freeplay && d->fp_count > 0 && d->fp_count < need) need = d->fp_count;
-        for (n = 0, k = 0; k < d->npads; k++) if (GZ_OPEN(t->pad[k])) n++;
+        for (n = 0, k = 0; k < d->npads; k++) if (GZ_PRESSED(t->pad[k])) n++;
         if (n < need) continue;
         for (k = 0; k < d->nforce; k++) if (t->force[k] && !L1_SPECIAL_DONE(t->force[k])) break;
         if (k < d->nforce) continue;
@@ -118,7 +121,7 @@ float l1c_gz_active_c(u8 *g, u8 *cr) { (void)cr; return GZ_OPEN(g) ? 1.0f : 0.0f
 static int dt_on(const l1_dt *t, u8 *pc)
 {
     int k; if (!t || !pc) return 0;
-    for (k = 0; k < t->def->npads; k++) { u8 *p = t->pad[k]; if (p && GZ_OPEN(p) && GZ_OPENER(p) == pc) return 1; }
+    for (k = 0; k < t->def->npads; k++) { u8 *p = t->pad[k]; if (p && GZ_PRESSED(p) && GZ_OPENER(p) == pc) return 1; }
     return 0;
 }
 float l1c_player_on_dt_c(l1_dt *t, u8 *cr) { (void)cr; return dt_on(t, GAMEL1_pchar[0]) ? 1.0f : 0.0f; }
@@ -143,12 +146,12 @@ int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)       /* LSW1 0x2be4
         if (s->pad < 0 || s->wait <= 0.0f) { s->pad = -1; return 1; }
         s->wait -= GAME_dt; return 0;
     }
-    if (s->pad >= 0) { u8 *p = t->pad[s->pad]; if (!p || (GZ_OPEN(p) && GZ_OPENER(p) && GZ_OPENER(p) != me)) s->pad = -1; }
+    if (s->pad >= 0) { u8 *p = t->pad[s->pad]; if (!p || (GZ_PRESSED(p) && GZ_OPENER(p) && GZ_OPENER(p) != me)) s->pad = -1; }
     if (s->pad < 0) {
         for (i = 0; i < t->def->npads; i++) {
             u8 *p = t->pad[i]; float d;
             if (!p || t->resv[i] > 0.0f) continue;
-            if (GZ_OPEN(p) && GZ_OPENER(p) && GZ_OPENER(p) != me) continue;
+            if (GZ_PRESSED(p) && GZ_OPENER(p) && GZ_OPENER(p) != me) continue;
             GAMEL1_gizmo_pos(p, pp); d = GAMEL1_dist2(CR_POS(cr), pp, tmp);
             if (d < bd) { bd = d; best = i; }
         }
@@ -161,7 +164,7 @@ int l1a_goto_dt_c(u8 *cr, char **argv, int argc, int first)       /* LSW1 0x2be4
          * pad: within 0.55 (xz) step the creature's char onto the pad top so the engine's own stand-on test fires */
         float *c = CR_POS(cr), dx = c[0] - s->tgt[0], dz = c[2] - s->tgt[2];
         u8 *p = t->pad[s->pad];
-        if (me && dx * dx + dz * dz < 0.55f * 0.55f && !GZ_OPEN(p)) {
+        if (me && dx * dx + dz * dz < 0.55f * 0.55f && !GZ_PRESSED(p)) {
             static const u16 off[4] = { 0x6c, 0x90, 0x9c, 0xa8 };   /* char pos + previous/physics copies */
             int k;
             for (k = 0; k < 4; k++) {
