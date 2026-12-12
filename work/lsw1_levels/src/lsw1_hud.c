@@ -204,6 +204,35 @@ int l1_hint_current(void)
 void l1_hint_complete(int lsw1_id) { int t = l1_hint_text(lsw1_id); if (t >= 0) l1_hint_complete_text(t); }
 void l1_hint_cancel(void) { l1h_call((void *)GAMEL1H_hint_cancel, 0, 0, 0); }
 
+/* HintAvailable / HintComplete (PSP evals 0x1b8330 / 0x1b8370, resolved = the id): the installer gives LSW1's hints new
+ * text ids (not in the PSP table 0x253540), as it does for SetHint, so they are answered from the own records the way LSW1
+ * does (0x260a58: in LSW1's table, text loaded, not the hint up now, not complete, cooldown over; 0x261e28: complete). PSP
+ * table ids (LSW2's levels) go to the engine's own functions as before. Before this the scripts kept LSW1's ids 601..:
+ * SetHintComplete marked LSW2's own hints complete in the save and CurrentHintId never matched. */
+extern char GAMEL1H_hint_avail[], GAMEL1H_hint_isdone[];
+static int l1h_in_defs(int t) { int i, l1 = l1h_lsw1_of(t); for (i = 0; i < L1H_NDEF; i++) if (l1h_defs[i].id == l1) return 1; return 0; }
+__attribute__((used)) float l1h_cond_avail_c(int t)
+{
+    l1h_rec *r; s16 *cur = GAME_hint_cur;
+    if (!t) return 0.0f;
+    if (l1h_call((void *)GAMEL1H_hint_find, (u32)t, 0, 0)) return l1h_call((void *)GAMEL1H_hint_avail, (u32)t, 0, 0) ? 1.0f : 0.0f;
+    if ((cur && *cur == t) || !l1h_text_loaded(t) || !l1h_in_defs(t) || !(r = l1h_rec_of(t, 1))) return 0.0f;
+    return !l1h_shown[r - l1h_recs] && !(r->remain > 0.0f) ? 1.0f : 0.0f;
+}
+__attribute__((used)) float l1h_cond_done_c(int t)
+{
+    l1h_rec *r;
+    if (!t) return 0.0f;
+    if (l1h_call((void *)GAMEL1H_hint_find, (u32)t, 0, 0)) return l1h_call((void *)GAMEL1H_hint_isdone, (u32)t, 0, 0) ? 1.0f : 0.0f;
+    if (!l1h_text_loaded(t) || !l1h_in_defs(t) || !(r = l1h_rec_of(t, 1))) return 0.0f;
+    return l1h_shown[r - l1h_recs] ? 1.0f : 0.0f;
+}
+/* condition ABI: a0 aictx, a1 inst, a2 creature, a3 arg, t0 resolved -> f0 */
+__asm__(".section .text.l1hcond,\"ax\",@progbits\n.p2align 2\n.set push\n.set noreorder\n"
+    ".globl l1h_cond_avail\n.type l1h_cond_avail,@function\nl1h_cond_avail:\n j l1h_cond_avail_c\n move $4,$8\n.size l1h_cond_avail,.-l1h_cond_avail\n"
+    ".globl l1h_cond_done\n.type l1h_cond_done,@function\nl1h_cond_done:\n j l1h_cond_done_c\n move $4,$8\n.size l1h_cond_done,.-l1h_cond_done\n"
+    ".set pop\n.previous\n");
+
 /* SetHint / SetHintComplete (PSP 0x1c211c / 0x1c21e8): "id=<expr>" evaluated by 0xcc3bc(creature, text after "id=").
  * The PSP handlers only reach the static table, so remapped LSW1 ids never showed; these run both. */
 static int l1h_arg_id(u32 creature, char **argv, int argc)

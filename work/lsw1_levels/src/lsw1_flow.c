@@ -272,10 +272,16 @@ void lsw1_realnum_post(u32 *regs)
     realnum_area = 0;
 }
 int lsw1_obsfx_area(u8 *area) { return ctx_level >= 0 || diner_now(area); }
+/* Tests only: a test writes a character pointer here and the next frame gives it one real hit through the engine's damage
+ * call (0x137694 (0, chr, 1, 0), the call LSW1's hazards make), so an ending that needs a defeat (Vader_C's duel) is
+ * reached the way a player reaches it. Zero (the default) does nothing. */
+extern s32 GAMEL1V_damage(u8 *attacker, u8 *victim, s32 amount, u32 flags);
+volatile u32 lsw1_test_hit, lsw1_test_hit_by;          /* victim, attacker (0 = a hazard) */
 void lsw1_autohint_pre(u32 *regs)
 {
     u8 *area = GAME_cur_area, *rec;
     (void)regs; hint_rec = 0;
+    if (lsw1_test_hit) { u8 *c = (u8 *)lsw1_test_hit, *by = (u8 *)lsw1_test_hit_by; lsw1_test_hit = 0; GAMEL1V_damage(by, c, 1, 0); }
     if (area && (ctx_level >= 0 || diner_now(area))) { lsw1_obsfx_frame(); lsw1_fx_frame(); lsw1_vent_frame(); }
     lsw1_hubnum_frame(area);
     if (!lsw1_autohint_off || !area || bh_on()) return;

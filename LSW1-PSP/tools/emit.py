@@ -104,9 +104,12 @@ def _normals(strips, orient=None):
         return tuple(n)
     return get
 
-def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pre=(), extra_post=(), clip=None):
+def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pre=(), extra_post=(), clip=None, rgb1x=False):
     """Build a PSP mesh block in the given vtype (0x116 / 0x19e / 0x1a2 family).
-    xform(x,y,z)->(X,Y,Z) in target units (s16 for pos fmt 2, float for pos fmt 3)."""
+    xform(x,y,z)->(X,Y,Z) in target units (s16 for pos fmt 2, float for pos fmt 3).
+    rgb1x: vertex RGB as it is (alpha still x2). The PS2 GS doubles the vertex colour (0x80 = 1.0) only when it
+    modulates a texture; an untextured prelit mesh shows its 0..255 colour as it is (TT's own LSW2 PSP conversion:
+    textured x2, untextured x1)."""
     import disp
     vsz,F=disp.vlayout(vtype)
     us=[v[3] for s in strips for v in s] or [0]; vs_=[v[4] for s in strips for v in s] or [0]
@@ -124,6 +127,7 @@ def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pr
                 elif f=='f': struct.pack_into('<ff',rec,o,u,v)
             if 'c' in F:
                 o,f,_=F['c']
+                if rgb1x: c=(min(127,c[0]>>1),min(127,c[1]>>1),min(127,c[2]>>1),c[3])   # col5551 / 8888 double it back
                 if f=='H': struct.pack_into('<H',rec,o,col5551(c))
                 else:
                     r,g,b,a=[min(255,q*2) for q in c]; struct.pack_into('<I',rec,o,r|(g<<8)|(b<<16)|(a<<24))

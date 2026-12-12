@@ -437,6 +437,7 @@ DECAL_MIN = float(os.environ.get('GEN_DECAL_MIN', '0.003'))
 DECAL_ZBIAS = float(os.environ.get('GEN_DECAL_ZBIAS', '16'))      # depth steps (of 65535) a decal is drawn nearer; 0 = off
 ZPOS_ENGINE = 32767.0                                             # LSW2's viewport Z position (0x4746fffe, read from RAM)
 LIT2X = os.environ.get('GEN_LIT2X', '1') == '1'                     # engine-lit textured meshes: PS2's 2x colour scale (ms00.lit_doubled)
+UNTEX_1X = os.environ.get('GEN_UNTEX_1X', '1') != '0'   # untextured prelit colours 1:1 as the PS2 GS shows them (emit.encode_mesh rgb1x)
 REFL_ZBIAS = float(os.environ.get('GEN_REFL_ZBIAS', '16'))        # depth steps a floor reflection is drawn farther; 0 = off
 XDECAL_GAP = float(os.environ.get('GEN_XDECAL_GAP', '0.004'))     # cross-instance layers: planes this close (world units)
 XDECAL_AREA = float(os.environ.get('GEN_XDECAL_AREA', '0.5'))     # ... and only parts up to this area (square units)
@@ -1171,7 +1172,10 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
             pre_ = [0xc9010100] + list(pre_); post_ = list(post_) + [0xc9000100]
         if M.get('blend') == 4 and pre_:              # Cd*(1+As) = Cs*Cd + Cd*As with Cs = 1: white vertex RGB + TFX ADD
             p['strips'] = [[v[:5] + ((0x80, 0x80, 0x80, v[5][3]),) + v[6:] for v in s_] for s_ in p['strips']]
-        blk, org = emit.encode_mesh(p['strips'], vt, bytes(hdr), xf, orient, notex, pre_, post_)
+        # untextured prelit: the PS2 shows the vertex colour 1:1 (no texture to modulate); glass recolour and the blend-4
+        # white trick are written on the doubled scale on purpose
+        rgb1x = (UNTEX_1X and mats[p['mat']]['tex'] < 0 and vt not in (0x122, 0x1a2) and not glass and M.get('blend') != 4)
+        blk, org = emit.encode_mesh(p['strips'], vt, bytes(hdr), xf, orient, notex, pre_, post_, rgb1x=rgb1x)
         put_mesh(pi, blk, org)
 
     # SPRITES: per instance, its billboard parts (tables written after the matrix blocks)

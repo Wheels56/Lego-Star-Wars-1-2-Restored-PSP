@@ -21,3 +21,5 @@ GAMEL1H_plane_a        0x003838b8   # [P] camera frustum side plane 1: point[3],
 GAMEL1H_plane_b        0x003838d0   # [P] side plane 2 (= LSW1 0x5477e8); tested together by 0x101d74 (= LSW1 0x22b350)
 GAMEL1H_rng_state      0x0025a9f0   # [P] gp-0x7e78: state of the global int RNG 0xfe20 (= LSW1 0x10ee90 / 0x33be60)
 GAMEL1H_nav_link       0x000d8a20   # [P] = LSW1 0x20e6d8: f12 radius, a0 ter, a1 pos*, a2 nav, a3 link, t0 1, t1 link2, t2 type (0xff = any), t3 slot, sp0 info* (+4 link, +8 side, +0xe |= 1 hit, +0x10/+0x14), sp4 stamp-dedupe flag -> 1 inside the link's capsule (0xd9908 calls it as LSW1 0x20f8f8 calls 0x20e6d8)
+GAMEL1H_hint_avail      0x001409a4   # [P] (text id) -> 1 if the PSP-table hint may show (HintAvailable eval 0x1b8330)
+GAMEL1H_hint_isdone     0x00140a88   # [P] (text id) -> 1 if the PSP-table hint is complete (HintComplete eval 0x1b8370)

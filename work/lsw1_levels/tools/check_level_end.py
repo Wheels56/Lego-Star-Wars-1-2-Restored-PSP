@@ -116,12 +116,20 @@ def gizmo_unlock(f, name):
     return 'no gizmo %s' % name
 
 
+def lsw1_sym(name):
+    """address of an LSW1 blob symbol (work/inject/out_lsw1/blob_symbols.txt; the older image_symbols.txt if that is missing)"""
+    for q in (('work', 'inject', 'out_lsw1', 'blob_symbols.txt'), ('work', 'lsw1_levels', 'build', 'image_symbols.txt')):
+        fn = os.path.join(ROOT, *q)
+        if os.path.exists(fn):
+            S = {l.split()[1]: int(l.split()[0], 16) for l in open(fn) if len(l.split()) == 2}
+            if name in S: return S[name]
+    raise KeyError(name)
+
+
 def set_blob_var(sym, value):
     """set the script var whose handle the port keeps in blob symbol `sym` (value float at handle+0x28)"""
     def trig(f):
-        S = {l.split()[1]: int(l.split()[0], 16) for l in open(os.path.join(ROOT, 'work', 'lsw1_levels', 'build', 'image_symbols.txt'))
-             if len(l.split()) == 2}
-        h = f.read_u32(S[sym])
+        h = f.read_u32(lsw1_sym(sym))
         if not h: return 'var handle %s not set' % sym
         f.write_u32(h + 0x28, struct.unpack('<I', struct.pack('<f', value))[0]); return 'var %s at %x = %s' % (sym, h, value)
     return trig
@@ -152,9 +160,10 @@ def vader_duel(f):
         time.sleep(1)
     note += ', duel variable %s after %d tries, arrived %d' % (val(), k, f.read(0x2c0664, 1)[0]); time.sleep(4)
     p = [f.read_u32(0x2498dc + 4 * k) for k in range(2)]
-    for k in range(40):
+    hit = lsw1_sym('lsw1_test_hit')      # one real hit a frame through the engine's damage call (lsw1_flow.c), not a heart write
+    for k in range(80):
         if lt.area(f) != AREA['l1vader_c']['id'] or f.read_u32(lt.NEXT_LEVEL) != 0xffffffff: break
-        w = f.read_u32(p[1] + 0xf34); f.write_u32(p[1] + 0xf34, w & 0xffff00ff); time.sleep(1)
+        f.write_u32(lsw1_sym('lsw1_test_hit_by'), p[0]); f.write_u32(hit, p[1]); f.wait_frames(20)   # Obi-Wan hits Anakin
     return note + ', %d hits' % k
 
 
@@ -228,7 +237,7 @@ def run(name, c):
     f = start()
     aid = AREA[c['area']]['id']; want = AREA[c['want']]['id']
     f.write_u32(lt.NEXT_LEVEL, aid)
-    if not lt.wait_area(f, aid, 150, presses_max=0):
+    if not lt.wait_area(f, aid, 300, presses_max=0):
         log(case=name, result='PRECONDITION FAILED', now=lt.area(f)); return False
     # the area id is set early in a load; the load is over once NEXT_LEVEL is cleared (Cruiser_F: ~40 s later)
     t0 = time.time()

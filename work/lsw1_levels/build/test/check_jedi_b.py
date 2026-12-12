@@ -12,7 +12,12 @@ def kill(c):
     for _ in range(20):
         if not f.read_u32(S['l1_test_kill']): return
         time.sleep(0.05)
-f = C.start(); aid = C.AREA['jedi_b']['id']; f.write_u32(lt.NEXT_LEVEL, aid)
+f = C.start(); aid = C.AREA['jedi_b']['id']
+if os.environ.get('NO_IAM') == '1':      # A/B: break the L1IAm condition's registered name before the level parses its scripts
+    blob = f.read(0x08804000 + 0x3a0000, 0xa0000); k = blob.find(b'L1IAm\0')
+    if k >= 0: f.write(0x08804000 + 0x3a0000 + k, b'L1IAx'); print('A/B: L1IAm renamed at', hex(0x3a0000 + k))
+    else: print('A/B: L1IAm string not found')
+f.write_u32(lt.NEXT_LEVEL, aid)
 print('reached', lt.wait_area(f, aid, 150, presses_max=0))
 t0 = time.time(); last = None; done = set()
 while time.time() - t0 < secs:

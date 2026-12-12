@@ -53,6 +53,8 @@ def wait_area(f, want, timeout, presses_max=3):
             f.wait_frames(120); return True
         k += 1
         if k % 6 == 0 and f.player() < 0x08800000 and presses < presses_max: f.press("start", wait=False); presses += 1
+        # a story crawl (e.g. the chapter's opening text) holds the area change until START, with the old player still set
+        if k % 6 == 0 and area(f) == want and f.read_u32(NEXT_LEVEL) != 0xffffffff: f.press("start", wait=False)
     return False
 
 def walk_across(f, px, pz, sign, want, shotname, axis=0, y=0.05):

@@ -8,6 +8,13 @@
  *   CanCollectCoins / CollectedCount / LocatedCollectable / GoToCollectable / DumpCollectables
  *                                   LSW1 0x2cd090 / 0x2c7be8 / 0x2be1f0 / 0x2ca5b8 / 0x2ca6b0 (Negotiations_A pkdroid).
  *   SetFormationCommander           LSW1 0x2cb4d8 (Kashyyyk_B landing.scp).
+ *   L1IAm (LSW1's IAm)              LSW1 0x2c6c50 resolve (character by name) / 0x2c6c80 eval: the creature's character is the
+ *                                   named one, or its definition is named so. LSW2 kept the string but dropped the entry:
+ *                                   the line was discarded and its `and` chain joined the next (Jedi_B party / rescuee
+ *                                   scripts never waited for the rescue phase; Retake_E, Dooku_C, Factory D-G, Gungan_E).
+ *                                   Registered under its own name and LSW1's scripts are rewritten to it (lsw1_install
+ *                                   script_words): LSW2's own scripts that use IAm (Hoth, Cloud City, Dagobah, Dooku_C)
+ *                                   stay as they are on the PSP (owner decision).
  *   BoulderSection                  LSW1 0x24ca38: lsw1_setpiece.c (kb2_boulder_section, next to the boulders it reads).
  * Script ABI: lsw1_cmds2_thunks.S (condition impl(resolved, creature); action impl(creature, argv, argc, first, inst)). */
 #include "lsw1_area.h"
@@ -17,6 +24,8 @@
 extern int GAMEL1_stricmp(const char *a, const char *b);
 extern char *GAMEL1_stristr(const char *s, const char *sub);
 extern u8 *GAMEL1_char_by_name(u32 aictx, const char *name);
+extern s32 GAMEL1_iama_resolve(u32 aictx, const char *name);
+extern char l1c2_iam[];
 extern float GAMEL1_dist2(const float *a, const float *b, float *tmp3);
 extern char GAMEL1_ai_moveto[];
 /* game_syms_cmds2.txt */
@@ -511,6 +520,18 @@ int l1a2_end_looping_c(u8 *cr, char **argv, int argc, int first, u8 *inst)    /*
     return 1;
 }
 
+/* LSW1 0x2c6c80. PSP creature -> character: *(*(creature + 0xac)) (IAmA 0x1b63dc); the definition's name is looked up as
+ * IAmA does (its resolver 0x1b6354 gives the type index the character carries at +0xf22). */
+float l1c2_iam_c(u32 aictx, u8 *cr, const char *arg, u8 *resolved)
+{
+    u8 *h, *ch; s32 t;
+    if (!cr || !(h = *(u8 *volatile *)(cr + 0xac)) || !(ch = *(u8 *volatile *)h)) return 0.0f;
+    if (resolved && ch == resolved) return 1.0f;
+    if (!arg || !aictx) return 0.0f;
+    t = GAMEL1_iama_resolve(aictx, arg);
+    return t >= 0 && (C_TYPE(ch) == t || *(volatile s16 *)(ch + 0xf64) == t) ? 1.0f : 0.0f;   /* +0xf64: an LSW1 copy counts as its original (lsw1_moves.c) */
+}
+
 /* ======================= per frame / registration ======================= */
 void l1cmd2_frame(void)
 {
@@ -530,6 +551,7 @@ int l1cmd2_add_conds(void *tab, int n, int max)
     C("CollectedCount", l1c2_collected);
     C("LocatedCollectable", l1c2_located);
     C("UsingForceLightning", l1c2_using_fl);
+    if (n < max) { t[n].name = "L1IAm"; t[n].eval = (void *)l1c2_iam; t[n].resolve = (void *)GAMEL1_char_by_name; n++; }
 #undef C
     return n;
 }

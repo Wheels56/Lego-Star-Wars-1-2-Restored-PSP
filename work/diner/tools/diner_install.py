@@ -58,6 +58,7 @@ def main():
         data = open(f, 'rb').read() if ext != 'ptl' else ptl
         if ext == 'txt':
             data = fix(data)
+            import lsw1_install; data = lsw1_install.psp_nearclip(data)          # TT's PSP gameplay near clip (0.1)
             if not re.search(rb'(?im)^\s*music\s*=', data) and os.path.exists('%s/%s.at3' % (I.MUSIC_DIR, I.HUB_MUSIC[0].lower())):
                 data = ('music="%s"\r\nmusic_other="%s"\r\n' % I.HUB_MUSIC).encode() + data
         if ext == 'for': data, _ = forcefile.convert(data)

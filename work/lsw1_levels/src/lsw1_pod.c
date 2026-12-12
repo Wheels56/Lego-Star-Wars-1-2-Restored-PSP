@@ -1005,7 +1005,7 @@ static void fmt_int(char *b, s32 v)
     *b = 0;
 }
 /* LAP n banner: LSW1 0x261708(0, 0.6125, 1.0, 0.16 x3, alpha, level+0x70c + (0xd1+lap)*16) = HUD models
- * lap1..lap3 (LSW1 HUD list entries 0xd2..0xd4, type 3 = stuffehicle_things.gsc). PSP: HUD records are 16 bytes
+ * lap1..lap3 (LSW1 HUD list entries 0xd2..0xd4, type 3 = stuff\vehicle_things.gsc). PSP: HUD records are 16 bytes
  * (+8 model, +0xe loaded), filled by 0x110b5c from the {type, name} list 0x24acd8 and drawn by 0x13d984 as the
  * hearts 0x13f650 do. LSW2's list has no lap1..3 and is fixed-size code data (0x220 entries, 0x2200-byte table,
  * loop counts in 0x110b5c / 0x110d5c), so instead of growing it the three records are kept here and filled the
@@ -1045,7 +1045,7 @@ NOINL static void lap_banner(float alpha)
     bh_call((void *)GAMEP_hudmodel_fn, &a, &r);
 }
 
-/* hook 0x127b14 (in 0x127ae8, level char load on the loader thread; level != -1): LSW1 loads stuffehicle_things.gsc
+/* hook 0x127b14 (in 0x127ae8, level char load on the loader thread; level != -1): LSW1 loads stuff\vehicle_things.gsc
  * for its vehicle levels, the podrace included (its lap1..3 / arrow HUD models). LSW2's 0x127ae8 does the same for
  * levels with flag byte +0x2e & 5, which the podrace level must not get (that flag alone crashed), so for the
  * podrace level the same steps run here with LSW1's file: pool_cur = (pool_cur + 3) & ~3;

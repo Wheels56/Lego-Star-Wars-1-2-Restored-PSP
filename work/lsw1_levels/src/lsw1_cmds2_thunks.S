@@ -34,6 +34,19 @@
         addiu $sp, $sp, 32
         .size \name, .-\name
         .endm
+# IAm: impl(aictx, creature, arg, resolved) - the argument is needed as well (LSW1 0x2c6c80)
+        .globl l1c2_iam
+        .type l1c2_iam,@function
+l1c2_iam: addiu $sp, $sp, -24
+        sw    $ra, 20($sp)
+        move  $a1, $a2
+        move  $a2, $a3
+        jal   l1c2_iam_c
+        move  $a3, $t0
+        lw    $ra, 20($sp)
+        jr    $ra
+        addiu $sp, $sp, 24
+        .size l1c2_iam, .-l1c2_iam
         COND2 l1c2_using_ff,       l1c2_using_ff_c
         COND2 l1c2_collected,      l1c2_collected_c
         COND2 l1c2_located,        l1c2_located_c

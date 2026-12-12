@@ -137,6 +137,13 @@ def main():
     def fix(data):
         return data if rx is None else rx.sub(lambda m: ren[m.group(1).lower()], data.decode('latin-1')).encode('latin-1')
 
+    def fix_scp(data):
+        """AI scripts name areas only in BeenToLevel "..."; elsewhere the same words are path-node names (Gungan_C
+        SetPathCnxFlag "from=bonus_a" "to=bonus_b": renamed, the BONUS_A-BONUS_B link was never blocked)."""
+        if rx is None: return data
+        t = data.decode('latin-1')
+        return re.sub(r'(?i)(BeenToLevel\s*")([^"]*)(")', lambda m: m.group(1) + rx.sub(lambda k: ren[k.group(1).lower()], m.group(2)) + m.group(3), t).encode('latin-1')
+
     # ---- source locations (ELF area record -> LSW1 dir) ------------------------------------------------------------
     plan = []
     for l in levels:
@@ -203,7 +210,7 @@ def main():
 
     # ---- SetHint remap: LSW1 hint ids 600-659 are LSW2 hints' ids; give LSW1's hints NEW text ids ------------------
     hint_ids = set()
-    hrx = re.compile(rb'SetHint\s+"id=(\d+)"', re.I)
+    hrx = re.compile(rb'(?:(?:SetHint|SetHintComplete|CancelHint)\s+"id=|(?:HintAvailable|HintComplete)\s+"|CurrentHintId\s*==\s*")(\d+)"', re.I)
     for p in plan:
         for src in [x['sd'] + '/ai' for x in p['areas']] + [p['chap'] + '/ai']:
             for f in sorted(glob.glob(src + '/*.scp'), key=lambda p: p.upper().replace('/', chr(92)).split(chr(92))):
@@ -266,7 +273,10 @@ def main():
         raise SystemExit('text ids %s already exist in LSW2 stuff/text/english.txt: they would show LSW2 text. Re-run '
                          'lsw1_manifest.py with --text <LSW2 english.txt> so it allocates ids above LSW2\'s max' % sorted(existing)[:12])
     json.dump({str(k): v for k, v in sorted(text_add_all.items())}, open(out + '/text_add.json', 'w'), indent=1, ensure_ascii=False)
-    hrepl = (lambda d: re.sub(rb'(SetHint\s+"id=)(\d+)(")', lambda m: m.group(1) + str(hint_map.get(int(m.group(2)), int(m.group(2)))).encode() + m.group(3), d, flags=re.I)) \
+    # every hint command takes the new id (SetHint / SetHintComplete / CancelHint "id=N", HintAvailable / HintComplete "N",
+    # CurrentHintId == "N"): LSW1's 601.. are LSW2's own hints on the PSP (SetHintComplete marked those complete in the save)
+    hrepl = (lambda d: re.sub(rb'((?:SetHint|SetHintComplete|CancelHint)\s+"id=|(?:HintAvailable|HintComplete)\s+"|CurrentHintId\s*==\s*")(\d+)(")',
+                              lambda m: m.group(1) + str(hint_map.get(int(m.group(2)), int(m.group(2)))).encode() + m.group(3), d, flags=re.I)) \
         if hint_map else (lambda d: d)
 
     # ---- per level / area files -------------------------------------------------------------------------------------
@@ -318,6 +328,7 @@ def main():
                             d = t1.encode('latin-1'); print('  %s.txt: door level="map" -> "%s"' % (an, sn))
                             report.setdefault('door_map_status', {})[a['name']] = sn
                     d = obstacle_words(d.decode('latin-1')).encode('latin-1')
+                    d = psp_nearclip(d)
                     if gsc:
                         d2 = gen_disp.obstacle_fix(d.decode('latin-1'), gsc).encode('latin-1')
                         if d2 != d: print('  %s.txt: obstacle obj names repaired' % an); d = d2
@@ -348,7 +359,7 @@ def main():
                     b = os.path.basename(f).lower()
                     if b == an + '.ai2': b = rn + '.ai2'
                     d = open(f, 'rb').read()
-                    if b.endswith(('.scp', '.txt')): d = script_words(hrepl(fix(d)))
+                    if b.endswith(('.scp', '.txt')): d = script_words(hrepl(fix_scp(d) if b.endswith('.scp') else fix(d)))
                     put('%s/ai/%s' % (rdir, b), d); have.add(b)
                 for f in sorted(glob.glob(p['chap'] + '/ai/*')):      # chapter-level scripts as fallback
                     b = os.path.basename(f).lower()
@@ -357,15 +368,15 @@ def main():
                         b = rn + '.ai2'
                     if b in have: continue
                     d = open(f, 'rb').read()
-                    if b.endswith(('.scp', '.txt')): d = script_words(hrepl(fix(d)))
+                    if b.endswith(('.scp', '.txt')): d = script_words(hrepl(fix_scp(d) if b.endswith('.scp') else fix(d)))
                     put('%s/ai/%s' % (rdir, b), d)
             cai = os.path.join(p['chap'], 'ai', an + '.ai2')
             if os.path.exists(cai): put('%s/ai/%s.ai2' % (ldir, rn), open(cai, 'rb').read())
         # level root: chapter scripts, then the generated level txt (ONE LSW2 story level txt is the template)
         for f in sorted(glob.glob(p['chap'] + '/*.scp') + glob.glob(p['chap'] + '/script.txt')):
-            put('%s/%s' % (ldir, os.path.basename(f).lower()), script_words(hrepl(fix(open(f, 'rb').read()))))
+            put('%s/%s' % (ldir, os.path.basename(f).lower()), script_words(hrepl((fix_scp if f.lower().endswith('.scp') else fix)(open(f, 'rb').read()))))
         for f in sorted(glob.glob(p['chap'] + '/ai/*.scp') + glob.glob(p['chap'] + '/ai/script.txt')):
-            put('%s/ai/%s' % (ldir, os.path.basename(f).lower()), script_words(hrepl(fix(open(f, 'rb').read()))))
+            put('%s/ai/%s' % (ldir, os.path.basename(f).lower()), script_words(hrepl((fix_scp if f.lower().endswith('.scp') else fix)(open(f, 'rb').read()))))
         lt = arg(argv, '--level-template', LEVEL_TEMPLATE)
         lt = open(lt, 'rb').read().decode('latin-1') if os.path.exists(lt) else None
         if lt is None: warn('level template missing: level txt built without LSW2 base keys (PC has it)'); lt = 'characters_start\r\ncharacters_end\r\n'
@@ -498,6 +509,18 @@ def main():
 FOG_LEN = 0x4c                                       # a fog entry of a .rtl (32 of them)
 
 
+def psp_nearclip(txt):
+    """LSW1's gameplay near clip (0.021 in 65 areas) on the PSP's 16-bit depth buffer: one depth step is ~7 cm at 10 units,
+    so near-coplanar surfaces z-fight. TT's own PSP port of LSW1's Maul levels (LSW2 maul_b / maul_d / maul_e.txt) uses
+    nearclip=0.1 in the gameplay settings and keeps 0.021 only in the cut_scene_only block; the same here."""
+    t = txt.decode('latin-1')
+    def one(m):
+        b = m.group(0)
+        if re.search(r'(?im)^\s*cut_scene_only\s*$', b): return b
+        return re.sub(r'(?im)^(\s*nearclip\s*=\s*)(-?[\d.]+)', lambda k: k.group(1) + ('0.1' if float(k.group(2)) < 0.1 else k.group(2)), b)
+    return re.sub(r'(?is)settings_start.*?settings_end', one, t).encode('latin-1')
+
+
 def haze(rtl, txt):
     """LSW1 keeps an area's distance haze in the settings of its .txt (only with the word use_fog, 0x2aa6a0 / 0x224208); LSW2 keeps
     it in the light file, as a fog entry with a place and a range (0xaba38). Same values, one entry for the whole area."""
@@ -534,8 +557,11 @@ def obstacle_words(t):
 
 
 def script_words(d):
-    """CycleCharacter: LSW1 really looks for the misspelt "Catagory=" (0x2c44d8), LSW2 for "Category" (0x1c2324)."""
-    return re.sub(rb'(?i)Catagory\s*=', b'Category=', d)
+    """CycleCharacter: LSW1 really looks for the misspelt "Catagory=" (0x2c44d8), LSW2 for "Category" (0x1c2324).
+    LSW1's condition IAm (0x2c6c50 / 0x2c6c80) is not registered on the PSP: the port adds it as L1IAm (lsw1_cmds2.c)
+    and LSW1's scripts use that name, so LSW2's own scripts keep the PSP's behaviour."""
+    d = re.sub(rb'(?i)\bCatagory\s*=', b'Category=', d)
+    return re.sub(rb'(?i)\bIAm(?=\s*")', b'L1IAm', d)
 
 
 # Areas whose track is not their chapter's first one (LSW1 area record +0x30); Kamino_A has two (src/lsw1_music.c chooses)
