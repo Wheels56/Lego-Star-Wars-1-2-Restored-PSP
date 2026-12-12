@@ -1,3 +1,78 @@
+diff --git a/Core/Debugger/WebSocket/GameSubscriber.cpp b/Core/Debugger/WebSocket/GameSubscriber.cpp
+index b738bd1..f8feec9 100644
+--- a/Core/Debugger/WebSocket/GameSubscriber.cpp
++++ b/Core/Debugger/WebSocket/GameSubscriber.cpp
+@@ -21,9 +21,15 @@
+ #include "Core/Debugger/WebSocket/WebSocketUtils.h"
+ #include "Core/ELF/ParamSFO.h"
+ #include "Core/System.h"
++#include "Core/SaveState.h"
++#include <atomic>
++#include <mutex>
+ 
+ DebuggerSubscriber *WebSocketGameInit(DebuggerEventHandlerMap &map) {
+ 	map["game.reset"] = &WebSocketGameReset;
++	map["savestate.save"] = &WebSocketSaveStateSave;   // LSW port: save / load a state file (test checkpoints)
++	map["savestate.load"] = &WebSocketSaveStateLoad;
++	map["savestate.status"] = &WebSocketSaveStateStatus;
+ 	map["game.status"] = &WebSocketGameStatus;
+ 	map["version"] = &WebSocketVersion;
+ 
+@@ -38,6 +44,41 @@ DebuggerSubscriber *WebSocketGameInit(DebuggerEventHandlerMap &map) {
+ //  - break: optional boolean, true to break CPU on start.  Use cpu.resume afterward.
+ //
+ // Response (same event name) with no extra data or error.
++// LSW port: save states for test checkpoints. The request only queues the operation; PPSSPP runs it at the next
++// SaveState::Process(), which also happens while the CPU is stepping (Core_ProcessStepping), so a client pauses
++// (cpu.stepping), polls savestate.status until done is true, then resumes. Params: path (file). Status: done, ok, message.
++static std::atomic<int> g_lswStateSeq{0}, g_lswStateDone{0};
++static std::atomic<bool> g_lswStateOk{false};
++static std::mutex g_lswStateMsgLock; static std::string g_lswStateMsg;
++static void LswStateCallback(int seq, SaveState::Status status, std::string_view message) {
++	{ std::lock_guard<std::mutex> guard(g_lswStateMsgLock); g_lswStateMsg = std::string(message); }
++	g_lswStateOk = status == SaveState::Status::SUCCESS;
++	g_lswStateDone = seq;
++}
++static void LswStateRequest(DebuggerRequest &req, bool save) {
++	if (PSP_GetBootState() != BootState::Complete)
++		return req.Fail("Game not running");
++	std::string path;
++	if (!req.ParamString("path", &path))
++		return;
++	int seq = ++g_lswStateSeq;
++	auto cb = [seq](SaveState::Status status, std::string_view message) { LswStateCallback(seq, status, message); };
++	if (save) SaveState::Save(Path(path), -1, cb);
++	else SaveState::Load(Path(path), -1, cb);
++	JsonWriter &json = req.Respond();
++	json.writeInt("seq", seq);
++}
++void WebSocketSaveStateSave(DebuggerRequest &req) { LswStateRequest(req, true); }
++void WebSocketSaveStateLoad(DebuggerRequest &req) { LswStateRequest(req, false); }
++void WebSocketSaveStateStatus(DebuggerRequest &req) {
++	JsonWriter &json = req.Respond();
++	json.writeInt("seq", g_lswStateSeq);
++	json.writeBool("done", g_lswStateDone == g_lswStateSeq);
++	json.writeBool("ok", g_lswStateOk);
++	std::lock_guard<std::mutex> guard(g_lswStateMsgLock);
++	json.writeString("message", g_lswStateMsg);
++}
++
+ void WebSocketGameReset(DebuggerRequest &req) {
+ 	if (PSP_GetBootState() != BootState::Complete)
+ 		return req.Fail("Game not running");
+diff --git a/Core/Debugger/WebSocket/GameSubscriber.h b/Core/Debugger/WebSocket/GameSubscriber.h
+index af43c69..388d8ca 100644
+--- a/Core/Debugger/WebSocket/GameSubscriber.h
++++ b/Core/Debugger/WebSocket/GameSubscriber.h
+@@ -22,5 +22,8 @@
+ DebuggerSubscriber *WebSocketGameInit(DebuggerEventHandlerMap &map);
+ 
+ void WebSocketGameReset(DebuggerRequest &req);
++void WebSocketSaveStateSave(DebuggerRequest &req);
++void WebSocketSaveStateLoad(DebuggerRequest &req);
++void WebSocketSaveStateStatus(DebuggerRequest &req);
+ void WebSocketGameStatus(DebuggerRequest &req);
+ void WebSocketVersion(DebuggerRequest &req);
 diff --git a/Core/Debugger/WebSocket/MemorySubscriber.cpp b/Core/Debugger/WebSocket/MemorySubscriber.cpp
 index 14674bd..e79ce4f 100644
 --- a/Core/Debugger/WebSocket/MemorySubscriber.cpp
