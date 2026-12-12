@@ -1,0 +1,5 @@
+# LF in hook / symbol lists and shell scripts (docs/HANDOFF_MAC.md section 6); other files keep their own line ends
+*.sh text eol=lf
+hooks_*.txt text eol=lf
+game_syms_*.txt text eol=lf
+moves_*.txt text eol=lf
