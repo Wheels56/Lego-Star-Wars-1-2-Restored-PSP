@@ -138,6 +138,11 @@ def gui():
         threading.Thread(target=worker, args=(argv,), daemon=True).start()
 
     btn = ttk.Button(frm, text='Install', command=start); btn.grid(row=10, column=2, sticky='e', pady=(8, 0))
+    def first_paint():               # Tk 9 on macOS: started from Finder/open (app activated at launch) the window stayed
+        root.update_idletasks()      # blank until resized; a one-pixel resize and back draws it (seen 2026-12-12)
+        w, h = root.winfo_width(), root.winfo_height()
+        root.geometry('%dx%d' % (w + 1, h)); root.after(60, lambda: root.geometry('%dx%d' % (w, h)))
+    if mac: root.after(250, first_paint)
     root.after(100, pump); root.mainloop()
 
 
