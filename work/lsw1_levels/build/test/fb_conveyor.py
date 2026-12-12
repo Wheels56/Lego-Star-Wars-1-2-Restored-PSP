@@ -20,6 +20,7 @@ def cut_inst(f, name):
 if __name__ == '__main__':
     f = C.start(); print('loaded', load(f, 'factory_b'), flush=True); f.wait_frames(60)
     inst = cut_inst(f, b'ep2_droidfactory_conveyor')
+    if not inst: print('RESULT FAIL (no conveyor cut)', flush=True); __import__('killmine').killmine(); raise SystemExit(1)
     t = lambda: struct.unpack('<f', f.read(inst + 0x90, 4))[0]
     t0 = t(); f.wait_frames(60); t1 = t()
     running = (f.read_u32(inst + 0x88) & 2) != 0 and t1 != t0
@@ -34,7 +35,9 @@ if __name__ == '__main__':
     print('belt at', belt, flush=True)
     drift_on = drift_off = None
     if belt:
-        while t() < 32.0 or t() > 150.0: f.wait_frames(10)
+        for _ in range(600):                                # until the cut is past 32 (the push starts there), at most ~100 s
+            if 32.0 <= t() <= 150.0: break
+            f.wait_frames(10)
         f.teleport(belt[0], -0.5, belt[1], hold=0.1); f.wait_frames(4); a = lt.pos(f); f.wait_frames(60); b = lt.pos(f)
         drift_on = round(b[0] - a[0], 3)
     conv = lambda: f.read_u32(f.sym('l1p_fb_conveyor'))
