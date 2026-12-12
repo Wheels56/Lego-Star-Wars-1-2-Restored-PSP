@@ -166,8 +166,21 @@ def fix_attrib(g, st=None):
     return a, a2, notes
 
 
-def convert(chunk, file_off=0, stats=None):
-    """stats: optional list (per material index) of dicts for alpha_class (gen_disp._matfix_stats)."""
+def lit_doubled(g):
+    """LIT2X: a PS2 material drawn with a lit VU program (light mode 0/1/3, not forced to 2 by 0x1c5 0x81/0x83) and a
+    texture. The PS2 colour scale is 0x80 = 1.0 (material colour 0.5 = neutral) and its lighting output goes to 2.0
+    before the GS modulates the texture (LSW1's light grey 0.655 lights to 1.31: white). The PSP GE clamps lighting at
+    1.0; with the texture function's colour doubling (TFUNC bit 16, which LSW2's engine itself uses, 0x415c0 ->
+    0x2de04) and the PS2 colour kept as it is, the PSP gives the same 2 x light x colour. gen_disp adds the doubling
+    around such meshes (LIT2X); here the colour is left on the PS2 scale for them."""
+    a = struct.unpack_from('<I', g, 0x16c)[0]
+    return (a >> 16) & 3 != 2 and g[0x1c5] not in (0x81, 0x83) and struct.unpack_from('<i', g, 0x1a4)[0] >= 0
+
+
+def convert(chunk, file_off=0, stats=None, lit2x=False):
+    """stats: optional list (per material index) of dicts for alpha_class (gen_disp._matfix_stats).
+    lit2x (level scenes): engine-lit materials keep LSW1's 2x colour scale - textured ones unchanged (gen_disp draws
+    them with TFUNC colour doubling), untextured ones min(1, 2 x colour) (the texture function does not apply)."""
     n = struct.unpack_from('<I', chunk, 8)[0]
     out = bytearray(chunk[:16])
     fix = os.environ.get('MS_MATFIX', '1') == '1'
@@ -177,7 +190,10 @@ def convert(chunk, file_off=0, stats=None):
         m[0x25c:0x2d4] = g[0x158:0x1d0]
         v = struct.unpack_from('<I', g, 0x168)[0]; struct.pack_into('<i', m, 0x26c, -1 if v == 0 else v - 1)
         c = struct.unpack_from('<3f', g, 0x180)
-        if all(abs(x - 0.5) < 1e-6 for x in c): struct.pack_into('<3f', m, 0x284, 1.0, 1.0, 1.0)
+        lit = lit2x and (struct.unpack_from('<I', g, 0x16c)[0] >> 16) & 3 != 2 and g[0x1c5] not in (0x81, 0x83)
+        if lit and lit_doubled(g): pass                                       # PS2 scale; TFUNC x2 at draw time
+        elif lit: struct.pack_into('<3f', m, 0x284, *[min(1.0, 2.0 * x) for x in c])   # untextured: no TFUNC
+        elif all(abs(x - 0.5) < 1e-6 for x in c): struct.pack_into('<3f', m, 0x284, 1.0, 1.0, 1.0)
         if fix:
             a, a2, nt = fix_attrib(g, stats[i] if stats and i < len(stats) else None)
             struct.pack_into('<II', m, 0x270, a, a2); convert.notes.append(nt)

@@ -436,6 +436,7 @@ def push_decals(ps):
 DECAL_MIN = float(os.environ.get('GEN_DECAL_MIN', '0.003'))
 DECAL_ZBIAS = float(os.environ.get('GEN_DECAL_ZBIAS', '16'))      # depth steps (of 65535) a decal is drawn nearer; 0 = off
 ZPOS_ENGINE = 32767.0                                             # LSW2's viewport Z position (0x4746fffe, read from RAM)
+LIT2X = os.environ.get('GEN_LIT2X', '1') == '1'                     # engine-lit textured meshes: PS2's 2x colour scale (ms00.lit_doubled)
 REFL_ZBIAS = float(os.environ.get('GEN_REFL_ZBIAS', '16'))        # depth steps a floor reflection is drawn farther; 0 = off
 XDECAL_GAP = float(os.environ.get('GEN_XDECAL_GAP', '0.004'))     # cross-instance layers: planes this close (world units)
 XDECAL_AREA = float(os.environ.get('GEN_XDECAL_AREA', '0.5'))     # ... and only parts up to this area (square units)
@@ -1164,6 +1165,10 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         if zb:
             pre_ = [0x47 << 24 | emit.f24(ZPOS_ENGINE + zb)] + list(pre_)
             post_ = list(post_) + [0x47 << 24 | emit.f24(ZPOS_ENGINE)]
+        if LIT2X and not gen.direct and M.get('fmt') == 'lit' and M.get('lit2x') and M.get('blend') != 4 and not notex:
+            # LIT2X: TFUNC modulate RGBA with colour doubling for this mesh, the engine's own value (0xc9000100,
+            # FUN_00037430) after it; the material colour stays on the PS2 scale (ms00.lit_doubled)
+            pre_ = [0xc9010100] + list(pre_); post_ = list(post_) + [0xc9000100]
         if M.get('blend') == 4 and pre_:              # Cd*(1+As) = Cs*Cd + Cd*As with Cs = 1: white vertex RGB + TFX ADD
             p['strips'] = [[v[:5] + ((0x80, 0x80, 0x80, v[5][3]),) + v[6:] for v in s_] for s_ in p['strips']]
         blk, org = emit.encode_mesh(p['strips'], vt, bytes(hdr), xf, orient, notex, pre_, post_)
@@ -1517,7 +1522,7 @@ def build_scene(gsc_path, template_psc, out_path):
                 e = bytearray(gb[gp + 16 + src * 464: gp + 16 + (src + 1) * 464]); struct.pack_into('<h', e, 0x1a8, g)
                 ms_ps2 += e
             struct.pack_into('<I', ms_ps2, 8, n0 + len(cl))
-        pb = replace_chunk(pb, 'MS00', ms00.convert(bytes(ms_ps2), mp_, stats=matfix_stats(bytes(ms_ps2), gb, gc)))   # MATFIX
+        pb = replace_chunk(pb, 'MS00', ms00.convert(bytes(ms_ps2), mp_, stats=matfix_stats(bytes(ms_ps2), gb, gc), lit2x=LIT2X))   # MATFIX
     # DISP: patch material CALL records relative to MS00 in the final file
     cmap = {t: (p, s) for t, p, s in chunks(pb)[0]}
     old_dp = cmap['DISP'][0]
@@ -1619,6 +1624,7 @@ def matfix_passes(gb, c, mats, parts, obj_parts=None):
         M['glass'] = False
         passes = []
         M['fmt'] = 'lit' if (a >> 16) & 3 != 2 else 'prelit'
+        M['lit2x'] = ms00.lit_doubled(g)                        # LIT2X: drawn with TFUNC colour doubling
         # MATFIX-OVSHARE: links to other second-pass materials (LSW1: 0x1c5 0x86 water ripple VU 0x322010, 0x87 =
         # prelit 0x312d40) read the base vertices as they are (prelight colour, UV): the base mesh serves both passes
         # (extra draw of the same mesh) unless the base needs its own blend commands in the mesh (then a plain copy)
