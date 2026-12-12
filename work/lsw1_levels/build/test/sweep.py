@@ -23,6 +23,7 @@ for aid, name in jobs:
         f.write_u32(lt.NEXT_LEVEL, aid); t0 = time.time(); r['loaded'] = False
         while time.time() - t0 < 100:
             if lt.area(f) == aid and U(lt.NEXT_LEVEL) == 0xffffffff: r['loaded'] = True; break
+            if lt.area(f) == aid and U(lt.NEXT_LEVEL) != 0xffffffff and time.time() - t0 > 10: f.press('start', wait=False)   # story crawl / intro waits for START
             if lt.area(f) not in (0, 0xffffffff, aid) and U(lt.NEXT_LEVEL) == 0xffffffff and time.time() - t0 > 12: r['went'] = lt.area(f); break
             time.sleep(0.4)
         r['secs'] = round(time.time() - t0, 1); time.sleep(5)

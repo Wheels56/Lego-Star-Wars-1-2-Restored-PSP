@@ -3,6 +3,9 @@
 Legend: [x] done and verified, [~] done, limits stated, [ ] open. Verification is by memory / data checks unless a line says "seen".
 Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported).
 
+Since the move to the Mac (2026-12-11): open items and their state are kept in REVIEW_2026-12-11.md (the owner's first
+play test) and REVIEW_2026-12-12.md (five audits: scripts / AI, doors / flow, level parity, rendering, tests / release).
+
 ## Content
 - [x] All 91 LSW1 areas + endings load; placed studs, hearts, minikits from the .cns files; sounds (own track table)
 - [x] Every LSW1 per-area function (start / init / frame / hud) has its port; hardly any gap left:
@@ -104,7 +107,9 @@ Requires a PSP-2000 / 3000 / Go with extra memory (the PSP-1000 is not supported
   (asm_psp, game_syms_all.txt, real.elf) after adding calls; call the ones it lists through bh_call only.
 - Co-op: do not read memory during the story crawl. About 1 s of debugger halts = 64 unacknowledged messages = "connection lost".
   Keep teleported players together: the game drops out a player at the screen edge, and an open bounty menu then waits for them.
-- Tests: build/test (git-ignored). Window capture only (wincap.py). Dense polling slows the game: sample every 0.2 s or slower.
+- Tests: build/test (tracked through .gitignore exceptions). Pictures: wincap.py (Windows window capture; on the Mac it reads
+  the frame from emulated VRAM, tools/harness/vramshot.py). Mac: LT_PORT = one port, memory stick and pid list per parallel
+  worker; save states through the patched debugger (fast.save_state / load_state). Dense polling slows the game: sample every 0.2 s or slower.
 - A bare NEXT_LEVEL write skips set-up every real entry does (59 = Diner only after fr_enter(); 60 needs the free-play list).
 - Static names are not unique in blob_symbols.txt (ga_t, g_ai): check the module.
 
