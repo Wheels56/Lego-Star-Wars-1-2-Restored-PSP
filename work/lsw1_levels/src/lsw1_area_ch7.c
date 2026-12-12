@@ -38,7 +38,18 @@ void lsw1_a304_start(u8 *area)
     ma_sf1 = GAMEL1_special_find(area, "starfighter_1", 0);
     ma_rack[0] = ma_rack[1] = ma_power = ma_hover = ma_door[0] = ma_door[1] = ma_left = ma_sf1_went = ma_sf1_hover = 0;
 }
-void lsw1_a304_init(u8 *area) { (void)area; TT_maul_a_init(); }
+/* LSW1 area (re)start switch 0x23ac70, Maul_A case 0x2537f8 (every load and restart; TT's own case is keyed to LSW2's
+ * Maul_A, so l1maul_a needs it here): gizmo chains 1 and 5 at step 10 when script variable MaulOnTheRun (0x3608a4, found
+ * by the start 0x2437b8) is not 0, else at step 0; chains 6 and 7 at step 10. 0x291ea0(area, chain, step, 1) = PSP 0x188c9c. */
+extern void GAMEW_gizmo_state(u8 *area, s32 set, s32 state, s32 mode);
+void lsw1_a304_init(u8 *area)
+{
+    u8 *v = GAMEL1_var_get(GAMEL1_var_ctx, "MaulOnTheRun", 0);
+    s32 st = (v && L1_VAR(v) != 0.0f) ? 10 : 0;
+    TT_maul_a_init();
+    GAMEW_gizmo_state(area, 1, st, 1); GAMEW_gizmo_state(area, 5, st, 1);
+    GAMEW_gizmo_state(area, 6, 10, 1); GAMEW_gizmo_state(area, 7, 10, 1);
+}
 void lsw1_a304_frame(u8 *area)
 {
     static const char *const door_sfx[2] = { "Ep1_7_BigDoubleDoor", "Ep1_7_BiDoubleDoor" };
