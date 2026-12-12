@@ -108,10 +108,18 @@ index 14674bd..e79ce4f 100644
  
  	result.lock = new Memory::MemoryInitedLock();
 diff --git a/headless/Headless.cpp b/headless/Headless.cpp
-index 293878d..3927fa8 100644
+index 293878d..3b04a19 100644
 --- a/headless/Headless.cpp
 +++ b/headless/Headless.cpp
-@@ -229,7 +229,10 @@ bool RunAutoTest(HeadlessHost *headlessHost, CoreParameter &coreParameter, const
+@@ -46,6 +46,7 @@
+ #include "Core/SaveState.h"
+ #include "GPU/GPUCommon.h"
+ #include "GPU/Common/FramebufferManagerCommon.h"
++#include "Core/Debugger/Breakpoints.h"
+ #include "Common/Log.h"
+ #include "Common/Log/LogManager.h"
+ 
+@@ -229,10 +230,16 @@ bool RunAutoTest(HeadlessHost *headlessHost, CoreParameter &coreParameter, const
  	bool passed = true;
  	double deadline = time_now_d() + opt.timeout;
  	coreState = coreParameter.startBreak ? CORE_STEPPING_CPU : CORE_RUNNING_CPU;
@@ -123,7 +131,13 @@ index 293878d..3927fa8 100644
  	{
  		int blockTicks = (int)usToCycles(1000000 / 10);
  		PSP_RunLoopFor(blockTicks);
-@@ -365,6 +368,8 @@ int main(int argc, const char* argv[])
++		// LSW port: apply breakpoint changes (JIT cache invalidation), as NativeFrame does in the GUI builds; without it a
++		// breakpoint added over the debugger never fired in code that was already compiled.
++		g_breakpoints.Frame();
+ 
+ 		// If we were rendering, this might be a nice time to do something about it.
+ 		if (coreState == CORE_NEXTFRAME) {
+@@ -365,6 +372,8 @@ int main(int argc, const char* argv[])
  	testOptions.timeout = std::numeric_limits<double>::infinity();
  	bool fullLog = false;
  	const char *stateToLoad = 0;
@@ -132,7 +146,7 @@ index 293878d..3927fa8 100644
  	GPUCore gpuCore = GPUCORE_SOFTWARE;
  	CPUCore cpuCore = CPUCore::JIT;
  	int debuggerPort = -1;
-@@ -441,6 +446,10 @@ int main(int argc, const char* argv[])
+@@ -441,6 +450,10 @@ int main(int argc, const char* argv[])
  			testOptions.maxScreenshotError = strtod(argv[i] + strlen("--max-mse="), nullptr);
  		else if (!strncmp(argv[i], "--debugger=", strlen("--debugger=")) && strlen(argv[i]) > strlen("--debugger="))
  			debuggerPort = (int)strtoul(argv[i] + strlen("--debugger="), NULL, 10);
@@ -143,7 +157,7 @@ index 293878d..3927fa8 100644
  		else if (!strcmp(argv[i], "--teamcity"))
  			teamCityMode = true;
  		else if (!strncmp(argv[i], "--state=", strlen("--state=")) && strlen(argv[i]) > strlen("--state="))
-@@ -572,6 +581,14 @@ int main(int argc, const char* argv[])
+@@ -572,6 +585,14 @@ int main(int argc, const char* argv[])
  #elif !PPSSPP_PLATFORM(ANDROID)
  	g_Config.memStickDirectory = Path(std::string(getenv("HOME"))) / ".ppsspp";
  #endif
