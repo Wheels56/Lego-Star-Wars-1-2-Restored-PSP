@@ -234,6 +234,7 @@ def ge_rec(buf, rtype, cmd, target_label=None):
 
 def gen(gsc_bytes, name='generated', scene=None, keep_names=(), src_path=None):
     gen.clones = []
+    gen.direct = scene is not None               # a ready scene (ghg2phg's character models): no depth_layers
     if scene is not None:
         return _gen_core(name=name, **scene)
     c = {t: (p, s) for t, p, s in chunks(gsc_bytes)[0]}
@@ -435,6 +436,110 @@ def push_decals(ps):
 DECAL_MIN = float(os.environ.get('GEN_DECAL_MIN', '0.003'))
 DECAL_ZBIAS = float(os.environ.get('GEN_DECAL_ZBIAS', '16'))      # depth steps (of 65535) a decal is drawn nearer; 0 = off
 ZPOS_ENGINE = 32767.0                                             # LSW2's viewport Z position (0x4746fffe, read from RAM)
+REFL_ZBIAS = float(os.environ.get('GEN_REFL_ZBIAS', '16'))        # depth steps a floor reflection is drawn farther; 0 = off
+XDECAL_GAP = float(os.environ.get('GEN_XDECAL_GAP', '0.004'))     # cross-instance layers: planes this close (world units)
+XDECAL_AREA = float(os.environ.get('GEN_XDECAL_AREA', '0.5'))     # ... and only parts up to this area (square units)
+
+
+def floor_mirror(m):
+    """LSW1's floor reflections (Dexter's Diner, Negotiations' meeting room) are extra instances of the room's objects
+    mirrored in height: row 1 of the matrix points down, rows 0 and 2 stay level."""
+    det = m[0] * (m[5] * m[10] - m[6] * m[9]) - m[1] * (m[4] * m[10] - m[6] * m[8]) + m[2] * (m[4] * m[9] - m[5] * m[8])
+    return det < 0 and m[5] < 0 and abs(m[4]) < 1e-3 and abs(m[6]) < 1e-3 and abs(m[1]) < 1e-3 and abs(m[9]) < 1e-3
+
+
+def depth_layers(insts, parts, draws):
+    """Coplanar layers BETWEEN instances, which order_decals (one object at a time) does not see. PS2 resolves them
+    with its deep depth buffer and draw order; on the PSP's 16-bit buffer they z-fight and flicker as the camera moves:
+    the Diner's door-lock lights on their sign faces, the stools' glow discs 2 mm over the floor, and every object
+    touching the floor against its own reflection.
+      * when faces of two instances' parts lie on one plane (XDECAL_GAP) and overlap, the one PS2 shows on top gets a
+        layer rank (the rank of what it lies on + 1; order_decals' fronts count as 1): a dynamic special over the static
+        scene (drawn after it), else a part at most half the other's size; only parts up to XDECAL_AREA. Emission draws
+        it DECAL_ZBIAS steps nearer (+4 per rank above 1).
+      * draws of floor reflections (floor_mirror) whose part reaches the floor use copies of their parts that emission
+        draws REFL_ZBIAS steps farther, so a real object always wins where it meets its reflection at the floor (parts
+        wholly under the floor cannot meet their twin and keep the shared mesh).
+    Positions in the world are unchanged. Returns (layer parts, reflection copies)."""
+    def xf(m, v):
+        return (v[0] * m[0] + v[1] * m[4] + v[2] * m[8] + m[12], v[0] * m[1] + v[1] * m[5] + v[2] * m[9] + m[13],
+                v[0] * m[2] + v[1] * m[6] + v[2] * m[10] + m[14])
+    surf = {}; tarea = {}                       # (inst, part) -> [[normal, d, lo, hi, area]]; total area
+    for d in draws:
+        k = (d['inst'], d['part']); p = parts[d['part']]
+        if k in surf or p.get('sprite') or not p['strips']: continue
+        m = insts[d['inst']]['m']
+        if floor_mirror(m): continue
+        acc = {}
+        for st in p['strips']:
+            W = [xf(m, v) for v in st]
+            for i in range(len(W) - 2):
+                A, B_, C = W[i], W[i + 1], W[i + 2]
+                u = [B_[a] - A[a] for a in range(3)]; w = [C[a] - A[a] for a in range(3)]
+                n = (u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0])
+                l2 = n[0] * n[0] + n[1] * n[1] + n[2] * n[2]
+                if l2 < 1e-14: continue
+                l = math.sqrt(l2); n = (n[0] / l, n[1] / l, n[2] / l)
+                if n[max(range(3), key=lambda a: abs(n[a]))] < 0: n = (-n[0], -n[1], -n[2])
+                dd = n[0] * A[0] + n[1] * A[1] + n[2] * A[2]
+                key = (round(n[0], 2), round(n[1], 2), round(n[2], 2), round(dd / XDECAL_GAP))
+                e = acc.get(key)
+                if e is None: e = acc[key] = [n, dd, list(A), list(A), 0.0]
+                for P in (A, B_, C):
+                    for a in range(3):
+                        if P[a] < e[2][a]: e[2][a] = P[a]
+                        if P[a] > e[3][a]: e[3][a] = P[a]
+                e[4] += l / 2
+        if acc: surf[k] = list(acc.values()); tarea[k] = sum(e[4] for e in acc.values())
+    # coarse buckets (normal to 0.1, plane offset to 5 cm); the exact test is the distance of one face's centre to the
+    # other's plane, so slightly tilted layers (the stools' glow discs: normal 0, 1, -0.01) still pair with the floor
+    buckets = {}
+    for k, cl in surf.items():
+        for e in cl:
+            n = e[0]; buckets.setdefault((round(n[0], 1), round(n[1], 1), round(n[2], 1), round(e[1] / 0.05)), []).append((k, e))
+    dyn = lambda k: bool(insts[k[0]]['flags'] & 0x20)
+    on = {}                                     # front part -> back parts
+    seen = set()
+    for bk, lst in buckets.items():
+        cand = lst + [x for dk in (-1, 1) for x in buckets.get(bk[:3] + (bk[3] + dk,), ())]
+        for i, (k, e) in enumerate(lst):
+            for k2, e2 in cand[i + 1:]:
+                if k2[0] == k[0] or k2[1] == k[1] or (k, k2, id(e), id(e2)) in seen: continue
+                seen.add((k, k2, id(e), id(e2)))
+                n, n2 = e[0], e2[0]
+                if abs(n[0] * n2[0] + n[1] * n2[1] + n[2] * n2[2]) < 0.995: continue
+                c = [(e[2][a] + e[3][a]) / 2 for a in range(3)]
+                if abs(n2[0] * c[0] + n2[1] * c[1] + n2[2] * c[2] - e2[1]) > XDECAL_GAP: continue
+                ax = max(range(3), key=lambda a: abs(n[a]))
+                if not all(min(e[3][a], e2[3][a]) - max(e[2][a], e2[2][a]) > 0.005 for a in range(3) if a != ax): continue
+                ins, ins2 = insts[k[0]], insts[k2[0]]
+                if ins['obj'] == ins2['obj'] and ins['m'] == ins2['m']: continue
+                # which one PS2 shows: specials (dynamic) are drawn after the static scene; otherwise the clearly
+                # smaller part is the layer on top (a sign on a wall); near-equal static pairs are left alone
+                if dyn(k) != dyn(k2): fr, bk_ = (k, k2) if dyn(k) else (k2, k)
+                elif tarea[k] * 2 <= tarea[k2]: fr, bk_ = k, k2
+                elif tarea[k2] * 2 <= tarea[k]: fr, bk_ = k2, k
+                else: continue
+                if tarea[fr] > XDECAL_AREA: continue
+                on.setdefault(fr[1], set()).add(bk_[1])
+    rank = {pi: 1 for pi, p in enumerate(parts) if p.get('decal_front')}
+    for _ in range(4):
+        ch = False
+        for fr, backs in on.items():
+            r = min(4, max(rank.get(b, 0) for b in backs) + 1)
+            if rank.get(fr, 0) < r and fr not in backs: rank[fr] = r; ch = True
+        if not ch: break
+    for pi in on: parts[pi]['xrank'] = rank.get(pi, 1)
+    copies = {}
+    if REFL_ZBIAS:
+        for d in draws:
+            m = insts[d['inst']]['m']
+            if not floor_mirror(m) or parts[d['part']].get('sprite'): continue
+            pi = d['part']
+            if max(xf(m, v)[1] for st in parts[pi]['strips'] for v in st) < -XDECAL_GAP: continue   # wholly under the floor (y 0)
+            if pi not in copies: copies[pi] = len(parts); parts.append(dict(parts[pi], refl_back=True))
+            d['part'] = copies[pi]
+    return len(on), len(copies)
 
 
 def decal_relations(ps, gap=None):
@@ -788,6 +893,9 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
                 for pm in mats[parts[pi]['mat']].get('passes', ()):
                     draws.append(dict(base_draw, mat=pm))
 
+    if os.environ.get('GEN_DEPTH_LAYERS', '1') == '1' and not gen.direct:   # level scenes (not ghg2phg's character models)
+        nl_, nc_ = depth_layers(insts, parts, draws)
+        print('  depth layers: %d parts on other instances\' surfaces, %d reflection part copies' % (nl_, nc_))
     miss = SCENE_SKIP_DRAWS.get(name.lower(), set()) - skipped
     if miss:      # a rule that matches nothing means the scene's numbering changed and the draw is back
         raise SystemExit('gen_disp: %s: SCENE_SKIP_DRAWS entries match no draw: %s' % (name, sorted(miss)))
@@ -1037,12 +1145,16 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
             orient = (cen, -1 if big else 1)      # environment shells face inward, props outward
         notex = mats[p['mat']]['tex'] < 0 and os.environ.get('GEN_NOTEX_TME', '0') == '1'
         pre_, post_ = matfix_blend_cmds(M, vt)       # MATFIX: PS2 blend equations the material list cannot express
-        if p.get('decal_front') and DECAL_ZBIAS:
-            # A decal drawn after its base wins only where its 16-bit depth >= the base's (GEQUAL): with 0-3 mm between them
-            # the rounding decides pixel by pixel and changes as the camera moves (the Diner's flicker). Shift the decal's
-            # depth DECAL_ZBIAS steps nearer for its own draw (viewport Z position, GE 0x47) and restore the engine's value
-            # (32767, set once per frame with Z scale -32768 and clamp 0..65535); its position in the world is unchanged.
-            pre_ = [0x47 << 24 | emit.f24(ZPOS_ENGINE + DECAL_ZBIAS)] + list(pre_)
+        # A decal drawn after its base wins only where its 16-bit depth >= the base's (GEQUAL): with 0-3 mm between them
+        # the rounding decides pixel by pixel and changes as the camera moves (the Diner's flicker). Shift the decal's
+        # depth DECAL_ZBIAS steps nearer per layer for its own draw (viewport Z position, GE 0x47) and restore the
+        # engine's value (32767, set once per frame with Z scale -32768 and clamp 0..65535); its position in the world is
+        # unchanged. Floor reflections (depth_layers) go REFL_ZBIAS steps farther the same way.
+        # (layers above the first only need to clear their neighbours' rounding: 4 steps each on top of DECAL_ZBIAS)
+        r_ = max(1 if p.get('decal_front') else 0, p.get('xrank', 0))
+        zb = (DECAL_ZBIAS + 4 * (r_ - 1) if r_ else 0) - (REFL_ZBIAS if p.get('refl_back') else 0)
+        if zb:
+            pre_ = [0x47 << 24 | emit.f24(ZPOS_ENGINE + zb)] + list(pre_)
             post_ = list(post_) + [0x47 << 24 | emit.f24(ZPOS_ENGINE)]
         if M.get('blend') == 4 and pre_:              # Cd*(1+As) = Cs*Cd + Cd*As with Cs = 1: white vertex RGB + TFX ADD
             p['strips'] = [[v[:5] + ((0x80, 0x80, 0x80, v[5][3]),) + v[6:] for v in s_] for s_ in p['strips']]
