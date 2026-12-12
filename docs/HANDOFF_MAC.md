@@ -231,7 +231,7 @@ errors for a wrong disc, resuming after an interruption, `--cli`, no game data i
   - Mac Setup zip for v0.3.0: scan it the same way (unpack it, look inside the app's bundled code), then upload it to the existing
     v0.3.0 pre-release with `gh release upload` and note its SHA-256 in the release text. The owner signs in to GitHub on the Mac.
 - Proof comes from memory, hashes and code, not from looking at pictures. Pictures for the owner: capture the window.
-- Report often and in plain words; stop after three failed tries and say so. Stop only processes you started.
+- Report often and in plain words. Work on every feature or fix request until it is 100% complete and verified: keep iterating (new causes, new approaches) instead of stopping after a number of failed tries (the owner, 2026-12-11). Stop only processes you started.
 - Prefer fixes that do not use processor time on every frame: the PSP-2000 is the target.
 
 ## 7. Open project work
