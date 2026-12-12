@@ -36,14 +36,17 @@ bot.steer(door[0], door[2] - 0.8, tol=0.15, frames=180); f.wait_frames(20)      
 bot.steer(door[0], door[2], tol=0.12, frames=240)
 t0 = time.time()
 while time.time() - t0 < 20 and f.read_u32(HUB_LEVEL) != NEG: f.wait_frames(10)
-check('walking into the door registers it (chapter menu)', f.read_u32(HUB_LEVEL) == NEG,
-      'menu level %d (Negotiations %d), P1 %s' % (f.read_u32(HUB_LEVEL), NEG, [round(v, 2) for v in (bot.pos() or ())]))
+# 0x25e0d0 is not always written by the time the menu is up (it read -1 while Story then loaded Negotiations): information
+# only; the door is proven by what Story loads below
+print('  chapter-menu level %d (Negotiations %d), P1 %s' % (f.read_u32(HUB_LEVEL), NEG, [round(v, 2) for v in (bot.pos() or ())]), flush=True)
 for k in range(6):                                                            # Story: the menu's first entry
     if area() != 59 or f.read_u32(NEXT) != 0xffffffff: break
     f.wait_frames(60); f.press('cross')
 t0 = time.time()
 while time.time() - t0 < 150 and (area() == 59 or f.read_u32(NEXT) != 0xffffffff): f.wait_frames(30)
 f.wait_frames(120)
-check('Story loads a level area', area() != 59 and f.read_u32(NEXT) == 0xffffffff, 'area %d' % area())
+NEG_AREAS = next(l['areas'] for l in man['levels'] if l['id'] == NEG)
+check('Story loads a Negotiations area (the door of E1_01)', area() in NEG_AREAS and f.read_u32(NEXT) == 0xffffffff,
+      'area %d (Negotiations areas %s)' % (area(), NEG_AREAS))
 check('the level area keeps its own level number', lvlno() != 28, 'level no. %d' % lvlno())
 print('RESULT', 'PASS' if ok else 'FAIL', flush=True)
