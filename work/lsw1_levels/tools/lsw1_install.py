@@ -338,7 +338,9 @@ def main():
             if os.path.exists(tf):
                 tb = open(tf, 'rb').read()
                 caps[a['name']] = dict(terlist=terfix.terlist_needed(tb),
-                                       platforms=max(128, (terfix.platform_count(tb, gsc) + 15) // 16 * 16) if gsc else 128)
+                                       # every type-1 entry is bound (0x56aa4) and counts against the cap; platform_count
+                                       # misses entries its position match cannot find (Retake_F: 160 found, 178 entries)
+                                       platforms=max(128, (max(terfix.platform_count(tb, gsc), sum(1 for q in terfix.platform_blocks(tb) if q[3] == 1)) + 15) // 16 * 16) if gsc else 128)
             aid = os.path.join(sd, 'ai')
             if os.path.isdir(aid):
                 have = set()
