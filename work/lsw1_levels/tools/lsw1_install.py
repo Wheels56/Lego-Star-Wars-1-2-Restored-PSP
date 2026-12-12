@@ -298,6 +298,9 @@ def main():
                 if ext == 'rtl':
                     d2 = haze(d, rd('txt'))
                     if d2 != d: print('  %s.rtl: +distance haze' % an); d = d2
+                    import rtlfix
+                    d, mv = rtlfix.scene_lights_cover(d, gsc)
+                    if mv: print('  %s.rtl: %d scene light(s) made to cover the area' % (an, mv))
                 if ext == 'cns': d, np = cnsfile.convert(d); report.setdefault('pickups', {})[a['name']] = np   # LSW2 ignores .cns other than v1
                 if ext == 'for': d, _ = forcefile.convert(d)       # LSW2 rejects .for newer than v6
                 if ext == 'anm':
