@@ -1082,7 +1082,12 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
         # IABL index: LSW1's IABL (version 0) has one record per animated instance (INST tail word 2 != 0),
         # in instance order; the loader (BOOT 0x25b78) turns this index into a pointer and binds the record.
         ia = sum(1 for q in linsts[:ii] if q.get('anim')) if ii < nlog and linsts[ii].get('anim') and spc.get('bind') and os.environ.get('GEN_NO_IABL') != '1' else -1
-        B.u32(6); B.ptr(('specslot', i)); B.u32(ii); B.i32(ia); B.u32(0); B.u32(0)
+        # +0xb8 bit 1 = shown: the special draw loop (BOOT 0x14350, scenes without DISP +0x74 0x10000) draws only
+        # specials with it, and show / hide (0x15f78 = LSW1 0x114e50) flips it. It starts as LSW1's INST visible flag
+        # (tail word 1 bit 0): blowup debris, build pieces and templates start hidden (Negotiations A's barrel pieces,
+        # door_bit*), as TT's own LSW2 scenes do (flags 4 for their deb_* / wall_bit* specials). GEN_SPECIAL_VIS=0: all shown.
+        vis = ii >= nlog or linsts[ii]['flags'] & 1 or os.environ.get('GEN_SPECIAL_VIS', '1') != '1'
+        B.u32(6 if vis else 4); B.ptr(('specslot', i)); B.u32(ii); B.i32(ia); B.u32(0); B.u32(0)
     hval(0x6c, len(specs)); hptr(0x70, 'specials')
     for i in range(len(specs)): B.labels[('specslot', i)] = B.here(); B.u32(0)
     B.u32(0); B.align(16)
