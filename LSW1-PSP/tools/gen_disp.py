@@ -755,9 +755,15 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
     skip_part = {tuple(int(x) for x in q.split(':')) for q in os.environ.get('GEN_SKIP_PART', '').split(',') if q}
     skip_part |= SCENE_SKIP_DRAWS.get(name.lower(), set())
     dummy = {}; skipped = set()
+    # INST tail word 1 bit 0 is the instance's visible flag. A static instance (no 0x20) with it clear is never drawn by
+    # LSW1 (nothing can switch a static instance on), but every one used to be drawn: extra copies of objects next to
+    # their visible twins (Negotiations A's ring room: 205/206, 218/219, 220/221) and floating stand-ins.
+    # Dynamic ones (0x20: specials such as the Diner's minikit pieces) keep their draws; their own code shows and hides them.
+    draw_hidden = os.environ.get('GEN_DRAW_HIDDEN') == '1'
     for ii, ins in enumerate(insts):
         li = ent_log[ii]            # instance number of the INST chunk (skip rules, sprites)
         if ins['obj'] >= len(objs) or li in skip: continue
+        if not draw_hidden and not ins['flags'] & 0x21: continue
         live = [q for q in obj_parts[ins['obj']] if parts[q]['strips']]
         if os.environ.get('GEN_DYN_DUMMY') == '1' and ins['flags'] & 0x20 and li not in nodyn and live:
             k = ins['obj']
