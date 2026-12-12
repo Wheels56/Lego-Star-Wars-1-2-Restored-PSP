@@ -25,7 +25,9 @@ def shot(f, name):
 
 def expected(name):
     """{special name: shown at start} from the LSW1 scene"""
-    p = glob.glob(os.path.join(C.ROOT, 'LSW1-PSP', 'work', 'lsw1', 'levels', '**', name + '.gsc'), recursive=True)[0]
+    stem = name[2:] if name.startswith('l1') and name not in ('l1',) else name      # areas LSW2 has too are renamed l1...
+    p = (glob.glob(os.path.join(C.ROOT, 'LSW1-PSP', 'work', 'lsw1', 'levels', '**', name + '.gsc'), recursive=True)
+         or glob.glob(os.path.join(C.ROOT, 'LSW1-PSP', 'work', 'lsw1', 'levels', '**', stem + '.gsc'), recursive=True))[0]
     g = open(p, 'rb').read(); c = {t: (q, s) for t, q, s in nu20.chunks(g)[0]}
     ip = c['INST'][0]; ni = struct.unpack_from('<I', g, ip + 8)[0]
     sp = c['SPEC'][0]; ns = struct.unpack_from('<I', g, sp + 8)[0]; nt = c['NTBL'][0]
@@ -52,10 +54,13 @@ if __name__ == '__main__':
     name = sys.argv[1] if len(sys.argv) > 1 else 'negotiations_a'
     want = expected(name)
     f = C.start(); aid = C.AREA[name]['id']
-    S = {l.split()[1]: int(l.split()[0], 16) for l in open(os.path.join(C.ROOT, 'work', 'inject', 'out_lsw1', 'blob_symbols.txt')) if len(l.split()) == 2}
-    f.write_u32(S['from_diner'], next(l['id'] for l in C.man['levels'] if aid in l['areas']))
-    f.write_u32(lt.NEXT_LEVEL, aid); print('loaded', lt.wait_area(f, aid, 300, presses_max=0), flush=True); f.wait_frames(60)
+    f.write_u32(f.sym('from_diner'), next(l['id'] for l in C.man['levels'] if aid in l['areas']))
+    f.write_u32(lt.NEXT_LEVEL, aid); loaded = lt.wait_area(f, aid, 300, presses_max=0); f.wait_frames(60)
+    loaded = loaded and lt.area(f) == aid; print('loaded', loaded, flush=True)
     have = specials(f)
+    common = set(have) & set(want); print('names in both', len(common), 'of', len(want), flush=True)
+    if not loaded or len(common) < 0.9 * len(want):
+        print('RESULT FAIL (wrong or no area)', flush=True); __import__('killmine').killmine(); raise SystemExit(1)
     hid_want = sorted(n for n, v in want.items() if not v)
     bad_hidden = [n for n in hid_want if n in have and have[n][0] & 2]
     bad_shown = sorted(n for n, v in want.items() if v and n in have and not have[n][0] & 2)

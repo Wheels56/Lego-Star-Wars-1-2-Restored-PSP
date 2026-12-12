@@ -20,7 +20,7 @@ float l1s_prox_dist(const float *a, const float *b, float *out);
 /* Kamino_E 246: Slave I, turret reset, R4 door turrets (fragment by the Kamino_E sub-port) */
 void l1s_246_init(u8 *area);   void l1s_246_frame(u8 *area);
 /* Factory_G 259: AI_ObiWan restraint + restraint loop sound */
-void l1s_259_start(u8 *area);  void l1s_259_frame(u8 *area);
+void l1s_259_start(u8 *area);  void l1s_259_init(void);  void l1s_259_frame(u8 *area);
 /* Cruiser_C 272: Palpatine held on his chair locator */
 void l1s_272_init(u8 *area);
 /* Grievous_A 280: intro cuts remembered for rocks_02 */

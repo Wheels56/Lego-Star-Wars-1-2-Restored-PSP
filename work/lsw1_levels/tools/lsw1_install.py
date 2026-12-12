@@ -543,7 +543,10 @@ def obstacle_words(t):
     lock=interface (LSW1 flag 0x10): an astromech's panel, with "protocol" (0x600) a protocol droid's (test 0x285b10). LSW2 lets
     every droid in when neither astromech_droid nor protocol_droid is there (0x169dec).
     anim_trigger -> trigger, stay_open -> play_once (TT, all cases). An obstacle without a type (platforms that drop when stood
-    on, LSW1 0x292e70) moves once; LSW2's default is open and close."""
+    on, LSW1 0x292e70) moves once; LSW2's default is open and close.
+    auto_start (LSW1 +0x18 0x40000) starts only a type=gadget (+0x22 == 2) whose chain step is next (LSW1 0x291ff4); LSW2
+    starts any type, so a locked door with it opened itself at area start (Maul_A hatch_1, Maul_D left / right_circle):
+    commented out unless the obstacle is a gadget, as TT did in its maul_a / maul_d.txt."""
     def one(m):
         b = m.group(0)
         live = re.sub(r'//[^\r\n]*', '', b)
@@ -551,6 +554,8 @@ def obstacle_words(t):
         b = re.sub(r'(?i)lock\s*=\s*interface', w, b)
         b = re.sub(r'(?i),(\s*)anim_trigger', r',\1trigger', b)
         b = re.sub(r'(?i)(?<![A-Za-z_])stay_open', 'play_once', b)
+        if not re.search(r'(?i)type=gadget', live):
+            b = re.sub(r'(?im)^([ \t]*)(auto_start)', r'\1//\2', b)
         if not re.search(r'(?i)type=(door|gadget)', live) and 'play_' not in re.sub(r'//[^\r\n]*', '', b):
             b = re.sub(r'(?i)obstacle_end$', lambda k: 'play_once\r\n' + k.group(0), b)
         return b

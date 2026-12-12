@@ -17,6 +17,7 @@
  *     lsw1_chars_story_unlock_name). The Ep IV bonus opens after True Jedi in all 17 chapters (level_unlocked).
  * Everything runs at a transition (door, area load, results); nothing per frame. */
 #include "bh.h"
+#include "bh_abi.h"
 #include "lsw1_save.h"
 #include "lsw1_gen.h"
 #include "lsw1_flow_gen.h"
@@ -277,11 +278,30 @@ int lsw1_obsfx_area(u8 *area) { return ctx_level >= 0 || diner_now(area); }
  * reached the way a player reaches it. Zero (the default) does nothing. */
 extern s32 GAMEL1V_damage(u8 *attacker, u8 *victim, s32 amount, u32 flags);
 volatile u32 lsw1_test_hit, lsw1_test_hit_by;          /* victim, attacker (0 = a hazard) */
+/* Tests only: one collision ray per frame through the engine's ray test 0x65714 (= LSW1 0x19ce50, the one LSW1's
+ * set pieces and camera use): a test writes from / ray (x, y, z each) and the radius into lsw1_test_ray, then 1 into
+ * lsw1_test_ray_req; the next frame leaves the hit flag in lsw1_test_ray_req (2 = hit, 3 = clear) and the ray cut at
+ * the hit in lsw1_test_ray[4..6]. Zero (the default) does nothing. */
+extern char GAMEL1V_raycast_fn[];
+volatile float lsw1_test_ray[8] __attribute__((aligned(16)));   /* from x y z r, ray x y z - */
+volatile u32 lsw1_test_ray_req;
+static float tray_o[4] __attribute__((aligned(16))), tray_v[4] __attribute__((aligned(16)));
+static void test_ray(void)
+{
+    bh_args a = BH_ARGS0; bh_ret r; int k;
+    for (k = 0; k < 3; k++) { tray_o[k] = lsw1_test_ray[k]; tray_v[k] = lsw1_test_ray[4 + k]; }
+    tray_o[3] = 0.0f; tray_v[3] = 0.0f;
+    a.f[0] = lsw1_test_ray[3]; a.i[0] = (u32)tray_o; a.i[1] = (u32)tray_v; a.i[2] = 0;
+    bh_call((void *)GAMEL1V_raycast_fn, &a, &r);
+    for (k = 0; k < 3; k++) lsw1_test_ray[4 + k] = tray_v[k];
+    lsw1_test_ray_req = (r.v0 & 0xff) ? 2 : 3;
+}
 void lsw1_autohint_pre(u32 *regs)
 {
     u8 *area = GAME_cur_area, *rec;
     (void)regs; hint_rec = 0;
     if (lsw1_test_hit) { u8 *c = (u8 *)lsw1_test_hit, *by = (u8 *)lsw1_test_hit_by; lsw1_test_hit = 0; GAMEL1V_damage(by, c, 1, 0); }
+    if (lsw1_test_ray_req == 1 && area) test_ray();
     if (area && (ctx_level >= 0 || diner_now(area))) { lsw1_obsfx_frame(); lsw1_fx_frame(); lsw1_vent_frame(); }
     lsw1_hubnum_frame(area);
     if (!lsw1_autohint_off || !area || bh_on()) return;

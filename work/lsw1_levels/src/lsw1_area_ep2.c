@@ -42,6 +42,8 @@ void lsw1_a259_start(u8 *area)
     l1_latch_reset(&fg_end);
     l1s_259_start(area);
 }
+/* LSW1 init 0x2551d8, every (re)start: zeroes the end countdown 0x54a598 (its state byte stays) and the cached AI_ObiWan */
+void lsw1_a259_init(u8 *area) { (void)area; fg_end.t = 0.0f; l1s_259_init(); }
 void lsw1_a259_frame(u8 *area)
 {
     int i, all = 1;

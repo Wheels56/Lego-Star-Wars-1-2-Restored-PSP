@@ -255,6 +255,7 @@ void l1s_259_start(u8 *area)
     for (i = 0; i < 4; i++) fg_pr[i] = GAMEL1_special_find(area, n[i], 0);
     fg_obi = 0; fg_cnt = 0; fg_clock = 0.0f;
 }
+void l1s_259_init(void) { fg_obi = 0; }                 /* LSW1 init 0x2551d8: the char is looked up again after a restart */
 void l1s_259_frame(u8 *area)
 {
     static float pos[3] = { 112.77f, 0.99f, -10.52f };   /* LSW1 0x3c5770 */
