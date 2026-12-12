@@ -141,6 +141,9 @@ try:
         for p in people(): print('  ', *p[:6])
         print('RESULT', R); raise SystemExit
     f.teleport(-9.6, 0.05, -0.4, hold=0.4); watch('main', int(os.environ.get('SECS', '20')))
+    crossed = {}
     for n in os.environ.get('DOORS', 'door_to_E1,door_from_E1,door_to_E2,door_from_E2,door_to_E3,door_from_E3,door_5out,door_5in').split(','):
-        if cross(n): watch(n, 12)
+        crossed[n] = cross(n) or cross(n)          # a second try: the stick walk is camera-relative and sometimes misses
+        if crossed[n]: watch(n, int(os.environ.get('DOOR_SECS', '12')))
+    print('RESULT', 'PASS' if all(crossed.values()) else 'FAIL', crossed, flush=True)
 finally: __import__('killmine').killmine()

@@ -15,10 +15,12 @@ try:
         if lt.area(f) == ids[0] and n and k != last:
             if not seen: t1 = time.time()
             seen.append((round(time.time() - t0, 1),) + k); last = k
-        if seen and not done and time.time() - t1 > 2: done = 1; a = f.read_u32(lt.CUR_AREA); print('level', f.read(0x253b84, 1)[0], 'pages', p[:n], 'kit', hex(f.read_u32(a + 0x158)), f.read(a + 0x160, 1)[0], 'idx', f.read(a + 0x161, 1)[0], 'superkit', hex(f.read_u32(S['sk.0'])))
+        if seen and not done and time.time() - t1 > 2: done = 1; lst = p[:n]; a = f.read_u32(lt.CUR_AREA); print('level', f.read(0x253b84, 1)[0], 'pages', p[:n], 'kit', hex(f.read_u32(a + 0x158)), f.read(a + 0x160, 1)[0], 'idx', f.read(a + 0x161, 1)[0], 'superkit', hex(f.read_u32(S['sk.0'])))
         if k in ((1, 2), (4, 1), (9, 0)) and f.read_f32(0x253ac4) > .6: wincap.grab(os.path.join(D, 'l2_%d_%d.png' % k), 0.6)
         if cur == 9 and f.read_f32(0x253ac4) > 1: break
         time.sleep(.1)
     print(seen)
+    # LSW2's own screen: its pages 16 and 22 are there (status_pages.py checks that LSW1 chapters do NOT get them), and it runs to page 9
+    print('RESULT', 'PASS' if done and 16 in lst and 22 in lst and seen and seen[-1][1] == 9 else 'FAIL', flush=True)
 except Exception as e: print('EXC', repr(e)[:300])
 finally: __import__('killmine').killmine()
