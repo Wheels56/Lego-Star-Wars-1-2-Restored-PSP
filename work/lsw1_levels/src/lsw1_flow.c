@@ -58,6 +58,7 @@ extern void GAME_party_setup(int c1, int c2, int level, int a, int b);   /* 0x00
 
 
 #define AREA_DINER   59
+#define LEVEL_HUB    28   /* the Cantina's level: the engine's hub test is area +0x120 == 28 */
 #define AREA_CANTINA 0xb0
 #define AREA_KEEP1   195       /* shared status / ending areas used by levels with status_area -1 */
 #define AREA_KEEP2   196
@@ -233,6 +234,30 @@ extern s16 *volatile GAME_hint_cur;           /* 0x0025c6fc active hint record (
 volatile s32 lsw1_autohint_off = 1;     /* 1 = fix active (default); tests write 0 through the debugger for an A/B */
 static volatile u8 *hint_rec;
 static u8 hint_saved;
+/* The Diner is the hub, but the engine's hub test is the area's level number (area +0x120 == 28, the Cantina's level):
+ * area 59 is loaded under the last level played, so the Diner ran its studs and HUD as that level (True Jedi meter,
+ * studs counted for the level instead of going to the saved total SAVE +0x3cc). The number is also an index into the
+ * level table and decides how doors are entered (a Diner reporting 28 everywhere entered no chapter door), so the
+ * Diner keeps its own number and reports the hub's only while the engine runs its stud code (0x1d8470 per frame:
+ * pickups 0x1d86b4 / 0x1d7f70, 0x205e4c, 0x13dde0 via 0x141384) and the HUD (0x142f40: 0x143ae0 / 0x143b48).
+ * Owner-tested 2026-12-11 (hub HUD, studs added to the total). lsw1_diner_hub = 0 turns it off (A/B). */
+volatile s32 lsw1_diner_hub = 1;
+static u8 *hubnum_area; static s32 hubnum_saved, hubnum_depth;
+void lsw1_hubnum_pre(u32 *regs)
+{
+    u8 *area = GAME_cur_area;
+    (void)regs;
+    if (hubnum_depth++ || !lsw1_diner_hub || !diner_now(area)) return;
+    hubnum_area = area; hubnum_saved = *(volatile s32 *)(area + 0x120);
+    *(volatile s32 *)(area + 0x120) = LEVEL_HUB;
+}
+void lsw1_hubnum_post(u32 *regs)
+{
+    (void)regs;
+    if (--hubnum_depth > 0) return;
+    hubnum_depth = 0;
+    if (hubnum_area) { *(volatile s32 *)(hubnum_area + 0x120) = hubnum_saved; hubnum_area = 0; }
+}
 int lsw1_obsfx_area(u8 *area) { return ctx_level >= 0 || diner_now(area); }
 void lsw1_autohint_pre(u32 *regs)
 {
