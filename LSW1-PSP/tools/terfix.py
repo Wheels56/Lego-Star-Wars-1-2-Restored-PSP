@@ -66,10 +66,13 @@ def door_unlink(ter, gsc):
     @0x16, ..}; an entry is matched exactly by its door instance's position + instance number.
     Returns (new ter, number disabled)."""
     import os
-    # LSW1_KEEP_DOOR_TER=1 keeps them (lsw1_obsfx.c doorcol_frame then moves them with the door's state). Off by default:
-    # in Negotiations A neither variant changed what the player can walk through (build/test/door_states.py), so door
-    # collision is not (only) these platforms; see STATUS.md.
-    if os.environ.get('LSW1_KEEP_DOOR_TER') == '1': return ter, 0
+    # Kept by default since 2026-12-12: LSW2 binds a platform to its special's IABL record (BOOT 0x56c1c-0x56c80) and
+    # collides with it only while the special is shown (0x59880), so LSW1's own door collision works as authored, end-of-
+    # animation poses included. build/test/door_walk.py (Negotiations A, stick walk re-measured as the camera turns): the
+    # shut locked C3PO_door_02 stops the player, the open door_03 lets them through. The earlier "kept platforms block
+    # nothing" was found while only 128 platforms per area had collision (3338eb4 raised it to 192).
+    # LSW1_UNLINK_DOOR_TER=1: the old deletion, to be used with the slab doors of lsw1_obsfx.c (-DLSW1_DOORCOL).
+    if os.environ.get('LSW1_UNLINK_DOOR_TER') != '1': return ter, 0
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from nu20 import chunks
     c = {t: (p, s) for t, p, s in chunks(gsc)[0]}

@@ -318,7 +318,7 @@ static void doorcol_frame(void)
 void lsw1_obsfx_frame(void)
 {
     obsfx *e; int i, k, n, now; u8 *group, *o, *inst;
-#ifndef LSW1_NO_DOORCOL
+#ifdef LSW1_DOORCOL                    /* only with terfix LSW1_UNLINK_DOOR_TER=1: LSW1's own door platforms are kept by default */
     doorcol_frame();
 #endif
     if (GAMEA2_cur_area_id >= 205 && GAMEA2_cur_area_id <= 208) stap_engines();
