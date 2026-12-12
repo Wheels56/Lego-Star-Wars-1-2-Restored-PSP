@@ -265,11 +265,9 @@ def gen(gsc_bytes, name='generated', scene=None, keep_names=(), src_path=None):
         # vertex alpha. As engine-lit meshes they drew solid black; they keep their alpha with the material colour
         # as vertex colour instead (see the vertex-type choice below).
         glass = g[0x16c] & 0xf == 2 and os.environ.get('GEN_GLASS', '1') == '1'
-        # environment-mapped (PS2 0x1af bit 1: the hub's episode lock discs, drinks dispenser): the engine generates
-        # their UVs from vertex normals at runtime (material 0x2c8 = 0xf), so they need normals in the vertex
-        # experiment (GEN_ENV_NORMALS=1): did not fix the black lock discs, so off by default
-        # MATFIX (2026-12-08): 0x1af is UV animation, not env mapping. The PSP maps the texture from the normals only
-        # for 0x2c9 (PS2 0x1c5) 0x81/0x83 (BOOT 0x37eec, TMAP 0xc0000201): those meshes need normals. On by default.
+        # environment-mapped materials need vertex normals (MATFIX 2026-12-08): the PSP maps the texture from the normals
+        # only for 0x2c9 (PS2 0x1c5) 0x81/0x83 (BOOT 0x37eec, TMAP 0xc0000201). PS2 0x1af is UV animation, not env mapping
+        # (the first guess, which left the hub's lock discs black). On by default; GEN_ENV_NORMALS=0 turns it off.
         env = g[0x1c5] in (0x81, 0x83) and os.environ.get('GEN_ENV_NORMALS', '1') == '1'
         mats.append(dict(tex=tex, group=grp, shadow=shadow, glass=glass, env=env, col=struct.unpack_from('<3f', g, 0x180),
                          blend=g[0x16c] & 0xf,

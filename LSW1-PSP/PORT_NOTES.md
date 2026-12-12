@@ -638,6 +638,13 @@ ATRAC/SCEIO log levels 5, `--log=`). Three separate faults:
   black even when shown alone; adding normals (GEN_ENV_NORMALS=1) did not help.
 - Shop shelf items likely the same mechanism (shop_toolN / shop_toolNb, shop_%c, Dex_icon specials).
 - Debug switches: GEN_DEBUG_TINT=1|shadow|lit|alpha|prelit, GEN_SKIP_INST=i,j,...
+- Experiment switches still read (all off unless noted; full_build logs any GEN_/MS_/CHAR_/HUB_/LSW1_/REFINE/TER_ that is
+  set). 2026-12-12 state: HUB_TER_EXP (disable named hub platforms) and HUB_SEAT_EXP (drop the stool seat records) are
+  dead experiments; HUB_SPECIAL_VIS=1 is superseded by GEN_SPECIAL_VIS (specials start shown or hidden by LSW1's INST
+  flag, on by default); LSW1_UNROTATE=1 keep off (LSW2 reads the .ter orientation flag itself); LSW1_UNLINK_DOOR_TER=1
+  restores the old door-platform deletion (with -DLSW1_DOORCOL for the slab code); GEN_LOD=1 needs an engine patch that
+  also changes LSW2's levels (owner); GEN_REFINE* (refine.py) experiments; GEN_ENV_NORMALS and GEN_OVERBRIGHT are on by
+  default (=0 turns them off). LSW1_KEEP_DOOR_TER is gone (door platforms are kept by default).
 
 ### Runtime PRX (2026-12-04)
 - `prx/` (pspsdk, built in WSL: `make -C prx`) -> `prx/lsw1.prx`, copied to `USRDIR/lsw1.prx` by build_lsw1.
