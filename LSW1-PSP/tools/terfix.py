@@ -133,3 +133,96 @@ def unlink_named(ter, gsc, prefix):
             typ, ii = struct.unpack_from('<hh', ter, j + 12)
             if j >= 8 and typ in (0, 1) and ii == inst: struct.pack_into('<h', b, j + 12, -1); n += 1
     return bytes(b), n
+
+
+def platform_blocks(ter):
+    """[(directory entry offset, data offset, data bytes, type, instance)]: the directory (header u32 @0 x2) has one
+    0x34-byte entry per data block (u32 size in halfwords @4, f32 pos[3] @8, s16 type @0x14, s16 instance @0x16), and the
+    blocks follow one another from offset 4 in directory order."""
+    d0 = struct.unpack_from('<I', ter, 0)[0] * 2; out = []; e = d0; off = 4
+    while e + 0x34 <= len(ter):
+        size, = struct.unpack_from('<I', ter, e + 4)
+        if size == 0 or off + size * 2 > d0: break
+        ty, ii = struct.unpack_from('<hh', ter, e + 0x14)
+        out.append((e, off, size * 2, ty, ii)); off += size * 2; e += 0x34
+    return out
+
+
+def _used(b, qo):
+    """the vertices of a quad that lie inside its stored bounds: triangles leave the 4th at (0, 0, 0), outside them"""
+    bx = struct.unpack_from('<6f', b, qo); e = 1e-3
+    return [v for v in (struct.unpack_from('<3f', b, qo + 24 + 12 * i) for i in range(4))
+            if bx[0] - e <= v[0] <= bx[1] + e and bx[2] - e <= v[1] <= bx[3] + e and bx[4] - e <= v[2] <= bx[5] + e]
+
+
+def _quad_block_ok(b, off, end):
+    """True if [off, end) is only quad nodes {s16 a >= 0, s16 count, f32 minx, maxx, minz, maxz, count x 100-byte quads},
+    then the u32 end marker, and the stored bounds match the vertices (so rewriting them cannot hit anything else)."""
+    p = off
+    while p < end:
+        if p + 4 == end and struct.unpack_from('<I', b, p)[0] == END: return True     # the group's end marker
+        if p + 20 > end: return False
+        a, cnt = struct.unpack_from('<hh', b, p)
+        if a < 0 or cnt <= 0 or p + 20 + 100 * cnt > end: return False
+        nb = struct.unpack_from('<4f', b, p + 4)
+        for q in range(cnt):
+            qo = p + 20 + q * 100
+            vs = _used(b, qo)
+            if len(vs) < 3: return False
+            bx = struct.unpack_from('<6f', b, qo)
+            want = (min(v[0] for v in vs), max(v[0] for v in vs), min(v[1] for v in vs), max(v[1] for v in vs),
+                    min(v[2] for v in vs), max(v[2] for v in vs))
+            if any(abs(x - y) > 1e-3 for x, y in zip(bx, want)): return False
+            if want[0] < nb[0] - 1e-3 or want[1] > nb[1] + 1e-3 or want[4] < nb[2] - 1e-3 or want[5] > nb[3] + 1e-3: return False
+        p += 20 + 100 * cnt
+    return True
+
+
+def unrotate_platforms(ter, gsc):
+    """LSW1 stores a platform's quads in world orientation, relative to its instance's position; LSW2's engine applies the
+    instance's whole matrix to them (binding 0x56aa4 -> platform matrix), so every platform of a rotated instance came out
+    rotated twice (Negotiations A: the doors turned 90 degrees are collision boxes thin along the wrong axis). Not true
+    for every platform (see below). Turn those quads back by the inverse of the instance's rotation (vertices, normals, quad and node
+    bounds), so LSW2's one rotation puts them where LSW1 has them. Identity instances are left alone.
+    Returns (new ter, number of platforms changed)."""
+    import os
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from nu20 import chunks
+    # Off by default: in Negotiations A it fixed some rotated platforms (arm_02, a barrel) and broke others (the meeting
+    # chairs), so LSW1 does not store all rotated platforms the same way (build/test/rot_platforms.py). LSW1_UNROTATE=1.
+    if os.environ.get('LSW1_UNROTATE') != '1': return ter, 0
+    c = {t: (p, s) for t, p, s in chunks(gsc)[0]}
+    if 'INST' not in c: return ter, 0
+    ip = c['INST'][0]; ni = struct.unpack_from('<I', gsc, ip + 8)[0]
+    b = bytearray(ter); n = 0
+    for e, off, size, ty, ii in platform_blocks(ter):
+        if ty not in (0, 1) or not 0 <= ii < ni: continue
+        if ty == 0 and ii == 0: continue                                  # static block, not bound to an instance
+        m = struct.unpack_from('<16f', gsc, ip + 16 + ii * 80)
+        R = [m[0:3], m[4:7], m[8:11]]                                     # rows: local axes in the world
+        if all(abs(R[i][j] - (1.0 if i == j else 0.0)) < 1e-4 for i in range(3) for j in range(3)): continue
+        s2 = [sum(v * v for v in r) for r in R]
+        if min(s2) < 1e-8: continue
+        loc = lambda v: tuple(sum(v[k] * R[a][k] for k in range(3)) / s2[a] for a in range(3))   # world offset -> local (R^-1)
+        def nrm(v):
+            l_ = [sum(v[k] * R[a][k] for k in range(3)) for a in range(3)]; d = sum(x * x for x in l_) ** 0.5 or 1.0
+            return tuple(x / d for x in l_)
+        if not _quad_block_ok(b, off, off + size): continue           # not plain quad nodes: leave it alone
+        p = off; end = off + size; ok = True
+        while p + 20 <= end:
+            a, cnt = struct.unpack_from('<hh', b, p)
+            if a < 0 or cnt <= 0 or p + 20 + 100 * cnt > end: break
+            xs = []; zs = []
+            for q in range(cnt):
+                qo = p + 20 + q * 100
+                use = [loc(v) for v in _used(b, qo)]                  # bounds from the real corners only (triangles)
+                for i in range(4): struct.pack_into('<3f', b, qo + 24 + 12 * i, *loc(struct.unpack_from('<3f', b, qo + 24 + 12 * i)))
+                for k in range(2): struct.pack_into('<3f', b, qo + 72 + 12 * k, *nrm(struct.unpack_from('<3f', b, qo + 72 + 12 * k)))
+                vs = use
+                bx = [min(v[0] for v in vs), max(v[0] for v in vs), min(v[1] for v in vs), max(v[1] for v in vs),
+                      min(v[2] for v in vs), max(v[2] for v in vs)]
+                struct.pack_into('<6f', b, qo, *bx); xs += bx[0:2]; zs += bx[4:6]
+            struct.pack_into('<4f', b, p + 4, min(xs), max(xs), min(zs), max(zs))
+            p += 20 + 100 * cnt
+        n += 1
+    return bytes(b), n

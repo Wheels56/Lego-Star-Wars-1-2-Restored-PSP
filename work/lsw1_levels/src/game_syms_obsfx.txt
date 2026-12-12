@@ -7,3 +7,4 @@ GAMEO_find              0x00005230
 GAMEO_gizmo_close       0x001884ac
 GAMEO_same              0x00016818
 GAMEO_area              0x0025c4a0
+GAMEO_p1                0x0025c0fc   # player 1 active character (A_PLAYER in tools/harness/fast.py)

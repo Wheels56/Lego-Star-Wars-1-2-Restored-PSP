@@ -454,7 +454,7 @@ def main():
                     d = anm_filter(d, open(gsc, 'rb').read() if os.path.exists(gsc) else b'', an, ptl_aug)
                     if d is None: continue
                 if ext == 'ter' and os.path.exists(os.path.join(sd, an + '.gsc')):
-                    d, _ = terfix.door_unlink(d, open(os.path.join(sd, an + '.gsc'), 'rb').read())
+                    g_ = open(os.path.join(sd, an + '.gsc'), 'rb').read(); d, _ = terfix.door_unlink(d, g_); d, _ = terfix.unrotate_platforms(d, g_)
                 if ext == 'txt':
                     d = fix(d)
                     g = os.path.join(sd, an + '.gsc')
@@ -616,7 +616,7 @@ def install_hub(plan, A2, put, put_file, arc, pairs, dels):
                 if not re.search(rb'(?im)^\s*music\s*=', data) and os.path.exists('%s/%s.at3' % (MUSIC_DIR, HUB_MUSIC[0].lower())):
                     data = ('music="%s"\r\nmusic_other="%s"\r\n' % HUB_MUSIC).encode() + data
             if ext == 'for': data, _ = forcefile.convert(data)   # LSW2 rejects .for newer than v6
-            if ext == 'ter': data, _ = terfix.door_unlink(data, open(gsc, 'rb').read())   # doors: see terfix
+            if ext == 'ter': g_ = open(gsc, 'rb').read(); data, _ = terfix.door_unlink(data, g_); data, _ = terfix.unrotate_platforms(data, g_)   # doors, rotated platforms: see terfix
             if ext == 'ter' and os.environ.get('HUB_TER_EXP'):         # experiment: disable named platforms
                 data, k = terfix.unlink_named(data, open(gsc, 'rb').read(), os.environ['HUB_TER_EXP'].encode())
                 print('  HUB_TER_EXP: %d platforms off' % k)

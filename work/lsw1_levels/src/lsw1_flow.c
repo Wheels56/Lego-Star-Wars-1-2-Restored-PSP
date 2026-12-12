@@ -435,6 +435,14 @@ void lsw1_results_post(u32 *regs)
 #define LSW1_SINGLE_ARENA 1
 #endif
 #define LEVEL_SINGLE_SCENE 0x08
+/* Dexter's Diner (area 59, LSW1's map_e: 400 terrain groups, 185 moving platforms, 215 static entries) needs more room
+ * than an LSW2 area record gives (u16 +0x4c max_ter_group 256, +0x4a max_ter_platform 128). fr_mode.c raised them only
+ * when the free-roam set-up ran, so a Diner entered any other way kept 256 / 128: the terrain loader's index list
+ * (terrain +0x1bb4, sized by +0x4c) then took 158 static + 128 platform indices = 286 > 256 and ran into the platform
+ * entries behind it (crash at 0x668a0, depending on padding, i.e. on the code size), and platforms past the 128th had no
+ * collision at all. Set both once at boot; the values cover 158 + 192 = 350 list entries. */
+#define DINER_TER_GROUPS    400
+#define DINER_TER_PLATFORMS 192
 void lsw1_levels_boot(void)
 {
 #if LSW1_SINGLE_ARENA
@@ -442,4 +450,6 @@ void lsw1_levels_boot(void)
     for (l = LSW1_FIRST_LEVEL; l < LSW1_LEVEL_TOTAL; l++)
         *(volatile u8 *)(LSW1_LEVEL_REC(l) + 0x2e) |= LEVEL_SINGLE_SCENE;
 #endif
+    if (*(volatile u16 *)(LSW1_AREA_REC(AREA_DINER) + 0x4c) < DINER_TER_GROUPS) *(volatile u16 *)(LSW1_AREA_REC(AREA_DINER) + 0x4c) = DINER_TER_GROUPS;
+    if (*(volatile u16 *)(LSW1_AREA_REC(AREA_DINER) + 0x4a) < DINER_TER_PLATFORMS) *(volatile u16 *)(LSW1_AREA_REC(AREA_DINER) + 0x4a) = DINER_TER_PLATFORMS;
 }

@@ -229,7 +229,7 @@ extern volatile s32 GAMEA2_cur_area_id;                 /* 0x0025c41c */
  * still walked through a locked door (build/test/door_states.py), so the build deletes them (terfix.door_unlink) and the
  * collision is done here instead: every special named door* that has an anim instance (special +0xc4) is a slab, its
  * object's local bounds (special +0x80 min, +0x90 max) placed by its matrix (special +0x00). While the door is shut
- * (anim not playing, time +0x4c at the first frame) every live character inside the slab (grown by CHAR_R) is pushed
+ * (anim not playing, time +0x4c at the first frame) every player inside the slab (grown by CHAR_R) is pushed
  * back out along the slab's thinnest local axis; once it starts to open nothing is stopped. LSW1 areas and the Diner
  * only (lsw1_obsfx_frame's caller). */
 extern u8 *volatile GAMEW_chars; extern volatile s32 GAMEW_nchars;      /* 0x25c558 / 0x25de9c, 0xf68 each */
@@ -284,20 +284,32 @@ static void doorcol_push(int i, u8 *c)
     for (a = 0; a < 3; a++) p[a] = m[12 + a] + nl[0] * m[a] + nl[1] * m[4 + a] + nl[2] * m[8 + a];
     for (a = 0; a < 3; a++) { pos[a] = p[a]; ((volatile float *)(c + 0x90))[a] = p[a]; }   /* current and previous */
 }
+extern volatile s32 GAME_next_level;                    /* 0x25c420: next area, -1 none */
+#define IN_RAM(p) ((u32)(p) >= 0x08800000 && (u32)(p) < 0x0c000000)
+static int dc_settle; static u8 *dc_seen;
+extern u8 *volatile GAMEO_p1;                            /* 0x25c0fc: player 1's active character (0 while loading) */
 static void doorcol_frame(void)
 {
-    int i, k, n; u8 *area = GAMEO_area, *cs, *r;
-    if (!area) return;
+    int i, k; u8 *area = GAMEO_area, *r;
+    /* while an area loads, and for half a second after, nothing is touched: right after the switch the old area's
+     * characters can still be listed while their memory already holds the new area's terrain (writing a "position"
+     * there corrupted the platform records: crash at 0x668a0 on entering the Diner). Only the players are pushed, and
+     * only after the area has been loaded (player 1's character set, no area change pending) for two seconds. */
+    if (!IN_RAM(area) || GAME_next_level != -1 || !IN_RAM(GAMEO_p1) || area != dc_seen) {
+        dc_area = 0; dc_n = 0; dc_settle = 120; dc_seen = area; return;                         /* loading or just loaded */
+    }
+    if (dc_settle > 0) { dc_settle--; return; }
     if (area != dc_area || (*(u8 *volatile *)(area + 0x144) && *(u8 *volatile *)(*(u8 *volatile *)(area + 0x144) + 0x1b8) != dc_disp)) doorcol_bind(area);
-    cs = GAMEW_chars; n = GAMEW_nchars;
-    if (!cs || n <= 0) return;
-    if (n > 64) n = 64;
     for (i = 0; i < dc_n; i++) {
         r = dc[i].rec;
+        if (!IN_RAM(r) || !IN_RAM(dc[i].spec)) continue;
         if ((*(volatile u32 *)(r + 0x50) & 1) || *(volatile float *)(r + 0x4c) > 1.001f) continue;   /* opening / open / closing */
-        for (k = 0; k < n; k++) {
-            u8 *c = cs + k * 0xf68;
-            if (!(*(volatile u32 *)(c + 0x20c) & 1) || *(volatile u8 *)(c + 0x29b)) continue;          /* not live / dead */
+        for (k = 0; k < 8; k++) {
+            u8 *c = (u8 *)GAME_players[k]; const volatile float *m = (const volatile float *)dc[i].spec, *pp;
+            float dx, dz;
+            if (!IN_RAM(c) || !IN_RAM(c + 0xf68) || *(volatile u8 *)(c + 0x29b)) continue;            /* none / dead */
+            pp = (const volatile float *)(c + 0x6c); dx = pp[0] - m[12]; dz = pp[2] - m[14];
+            if (dx * dx + dz * dz > 4.0f) continue;                                                  /* not near this door */
             doorcol_push(i, c);
         }
     }
@@ -306,7 +318,9 @@ static void doorcol_frame(void)
 void lsw1_obsfx_frame(void)
 {
     obsfx *e; int i, k, n, now; u8 *group, *o, *inst;
+#ifndef LSW1_NO_DOORCOL
     doorcol_frame();
+#endif
     if (GAMEA2_cur_area_id >= 205 && GAMEA2_cur_area_id <= 208) stap_engines();
     for (e = tab, i = 0; i < ntab; i++, e++) {
         if (e->live && e->word) words(e);

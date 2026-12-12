@@ -303,7 +303,7 @@ def main():
                 if ext == 'anm':
                     d = I.anm_filter(d, gsc, an, ptl_aug)
                     if d is None: continue
-                if ext == 'ter' and gsc: d, _ = terfix.door_unlink(d, gsc)
+                if ext == 'ter' and gsc: d, _ = terfix.door_unlink(d, gsc); d, _ = terfix.unrotate_platforms(d, gsc)
                 if ext == 'txt':
                     d = fix(d)
                     # a door to "map" ends the level in LSW1 (door handler 0x250a88: target 0x7b -> level end); our

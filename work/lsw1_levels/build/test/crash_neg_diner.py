@@ -21,6 +21,8 @@ def regs(f):
     w = struct.unpack('<64I', f.read(R['sp'], 256)); print('STACK code', [hex(x - B) for x in w if B + 0x1000 < x < B + 0x500000], flush=True)
 
 
+import shutil, fast
+if fast.MAC: shutil.rmtree(os.path.join(fast.MAC_MS, '45011', 'PSP', 'SAVEDATA'), ignore_errors=True)   # the route expects a first save
 f = C.start()
 print('hub', st(f), flush=True)
 if os.environ.get('WATCH_HEAD'):   # log (no break) every write of the engine's draw-list head 0x23b8c0+0x510 (needs PPSSPP_CPU=ir and PPSSPP_LOG=1)
