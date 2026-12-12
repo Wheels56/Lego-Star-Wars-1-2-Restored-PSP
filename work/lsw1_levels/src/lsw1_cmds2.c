@@ -298,9 +298,11 @@ void l1c2_cancel_hook(u32 *regs)
 /* LSW1 0x25bcc0, just before its 0x2b66b8(victim, 1): no second player and the victim is holding (state 0x22) ->
  * hint 0x26b marked complete, and cancelled if it is the one showing. PSP twin of that call: `jal 0xf7e0c(victim, 0)`
  * at 0x137ecc in 0x137694 (0xf7e0c -> 0x1a73b4), behind the same invulnerability gates. wrap PRE: regs[4] = victim. */
+volatile u32 lsw1_hit_victim, lsw1_hit_by;   /* last hit through here: victim, attacker (s4, 0 = none) - Vader_C's ending */
 void l1c2_hit_pre(u32 *regs)
 {
     u8 *c = (u8 *)regs[4]; int i;
+    lsw1_hit_victim = regs[4]; lsw1_hit_by = regs[20];
     if (!c || human(1)) return;
     for (i = 0; i < L2_MAX_AI; i++) {
         l2_ai *s = ai2_at(i);

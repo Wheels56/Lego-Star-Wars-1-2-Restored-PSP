@@ -196,6 +196,7 @@ CASES = {
     'dooku_c_fp': dict(area='l1dooku_c', trigger=lambda f: boss_beaten(f, 98), want='l1dooku_status', limit=200, freeplay=1),
     'vader_b': dict(area='l1vader_b', trigger=set_blob_var('vb_done', 1.0), want='l1vader_c', limit=60),
     'vader_c': dict(area='l1vader_c', trigger=vader_duel, want='l1vader_status', limit=300),
+    'vader_c_fp': dict(area='l1vader_c', trigger=vader_duel, want='l1vader_status', limit=300, freeplay=1),
     'retake_g': dict(area='retake_g', trigger=lambda f: gizmo_unlock(f, 'R2_door_01'), want='retake_status', limit=300),
     'retake_g_fp': dict(area='retake_g', trigger=lambda f: gizmo_unlock(f, 'R2_door_01'), want='retake_status', limit=120, freeplay=1),
 }

@@ -164,7 +164,46 @@ void lsw1_a317_init(u8 *area) { (void)area; TT_vader_b_init(); vb_done = GAMEL1_
 void lsw1_a317_frame(u8 *area) { (void)area; if (L1_VAR(vb_done) == 1.0f) GAMEL1_goto_area(318); }
 
 /* ---- Vader_C (318; LSW1 114): the rocks and the last fight. 0x24d588, 0x256348, 0x24d6e0, 0x256358 */
-void lsw1_a318_start(u8 *area) { TT_vader_c_start(area); }
-void lsw1_a318_init(u8 *area) { (void)area; TT_vader_c_init(); }
-void lsw1_a318_frame(u8 *area) { TT_vader_c_frame(area); }
+/* The ending is in LSW1's damage function 0x25bcc0 (PSP twin 0x137694 has no such case), at the death of its victim:
+ * area Vader_C (0x72), script variable FinalFight == 1 (the duel: Obi-Wan against the party member Anakin), killer none or
+ * a player (+0x200 bit 39) -> story: rock1..rock11 hidden, cut 0x5a ep3_darthvader_outro2 when obiwankenobi_ep3 (type
+ * 0x61) killed anakin_jedi (0x5b), else 0x59 outro1 (which goes on to outro2, then l1vader_status); free play: next area
+ * 0x73 (the status). The killer is the last hit's attacker (l1c2_hit_pre, the 0x137ecc wrap inside 0x137694: s4).
+ * LSW1 also sets 0x345d90 = 1 there; on the PSP that is the area restart request, so it is left out. */
+extern volatile u32 lsw1_hit_victim, lsw1_hit_by;
+extern void GAMEL1S_special_show(u32 *h, u32 on);              /* 0x15f78 */
+#define L1C_OBI_EP3 69                                          /* the type in game: LSW2 id of obiwankenobi_ep3 (chars_lsw1.json) */
+#define L1C_ANAKIN_JEDI 91                                       /* LSW2 id of anakin_jedi */
+#define CHAR_TYPE(c) (*(volatile s16 *)((u8 *)(c) + 0xf22))
+static u8 vc_end; static u8 *vc_ff;
+void lsw1_a318_start(u8 *area) { TT_vader_c_start(area); vc_end = 0; vc_ff = 0; }
+void lsw1_a318_init(u8 *area) { (void)area; TT_vader_c_init(); vc_end = 0; }
+void lsw1_a318_frame(u8 *area)
+{
+    int k;
+    TT_vader_c_frame(area);
+    if (vc_end) return;
+    if (!vc_ff) vc_ff = GAMEL1_var_get(GAMEL1_var_ctx, "FinalFight", 0);
+    if (L1_VAR(vc_ff) != 1.0f) return;
+    for (k = 0; k < 2; k++) {
+        u8 *v = GAMEL1_players[k], *by;
+        if (!v || !L1_CHAR_DEAD(v)) continue;
+        by = (u32)v == lsw1_hit_victim ? (u8 *)lsw1_hit_by : 0;
+        if (by && by != GAMEL1_players[0] && by != GAMEL1_players[1]) continue;   /* killed by no player: LSW1 goes on as usual */
+        vc_end = 1;
+        if (GAME_freeplay) { GAMEL1_level_end(area); return; }
+        {
+            int i; char nm[8] = "rock"; u32 h[3];
+            for (i = 1; i < 12; i++) {
+                nm[4] = (char)(i < 10 ? '0' + i : '1'); nm[5] = (char)(i < 10 ? 0 : '0' + i - 10); nm[6] = 0;
+                h[0] = h[1] = h[2] = 0;
+                GAMEL1_special_obj(*(u8 *volatile *)(area + 0x144), h, nm, 1);
+                if (h[0]) GAMEL1S_special_show(h, 0);
+            }
+        }
+        GAMEL1_play_cut(0, area, by && CHAR_TYPE(by) == L1C_OBI_EP3 && CHAR_TYPE(v) == L1C_ANAKIN_JEDI
+                        ? "ep3_darthvader_outro2" : "ep3_darthvader_outro1");
+        return;
+    }
+}
 void lsw1_a318_hud(void) { TT_vader_c_hud(); }
