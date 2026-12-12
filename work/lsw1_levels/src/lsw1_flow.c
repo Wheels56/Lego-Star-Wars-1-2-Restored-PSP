@@ -350,6 +350,13 @@ volatile s32 lsw1_scene_lit = 1;
  * that snapshot (the same lights the specials and LSW1 use). Its cached GE light list (+0x34, built in the frame's
  * display-list memory by 0x36380) is cleared on every use, so it can never point into an older frame. */
 static u8 scene_state[0x1a0] __attribute__((aligned(16)));
+/* Only the LIGHTS come from the snapshot (ambient +0x38, directions +0x44 / +0x50 / +0x5c, colours +0x68 / +0x74 / +0x80,
+ * +0x8c): the rest of the state (fade alpha +0xec / id +0x1e set by 0x15f40 for 0x2f824's faded draws, fog +0x2c / +0x2e
+ * and its values) stays the live global's, so a faded object still fades and the fog is the one the static pass had. */
+#define SL_LO 0x38
+#define SL_HI 0x90
+static u8 scene_lights[SL_HI - SL_LO] __attribute__((aligned(4)));
+static s16 scene_light_id;
 static u8 *scene_state_area; static u8 *scene_snap_src; static u32 snap_serial;
 void lsw1_scenesnap_pre(u32 *regs) { scene_snap_src = (u8 *)regs[W_A0]; }
 void lsw1_scenesnap_post(u32 *regs)
@@ -358,30 +365,36 @@ void lsw1_scenesnap_post(u32 *regs)
     int k;
     (void)regs;
     if (!scene_snap_src || !area) return;
-    if (lsw1_scene_lit && (*(volatile s32 *)(area + 0x11c) >= LSW1_FIRST_AREA || diner_now(area))) {
-        /* 0x367d4 skips an object whose recorded change count (+0x20) equals the state's: the snapshot copies the
-         * global's count, so an object last set from the global (0x3e60c: the HUD's default RGB set) kept that light
-         * list when the specials (0x13124) asked for the snapshot - the hall's sign caps drew lilac. Fresh ids each
-         * frame make every object take the scene set on its first use. */
-        snap_serial++;
-        *(volatile u32 *)(scene_snap_src + 0x20) = 0x7e000000u | (snap_serial & 0xffff);
-        *(volatile s16 *)(scene_snap_src + 0x24) = (s16)(0x7000 | (snap_serial & 0x7ff));
-    }
-    for (k = 0; k < 0x1a0; k += 4) *(u32 *)(scene_state + k) = *(volatile u32 *)(scene_snap_src + k);
-    *(u32 *)(scene_state + 0x20) ^= 0x00800000u;                    /* our copy: ids of its own */
-    *(s16 *)(scene_state + 0x24) ^= 0x0800;
+    if (!lsw1_scene_lit || !(*(volatile s32 *)(area + 0x11c) >= LSW1_FIRST_AREA || diner_now(area))) { scene_state_area = 0; return; }
+    /* 0x367d4 skips an object whose recorded change count (+0x20) equals the state's: the snapshot copies the global's
+     * count, so an object last set from the global (0x3e60c: the HUD's default RGB set) kept that light list when the
+     * specials (0x13124) asked for the snapshot - the hall's sign caps drew lilac. Fresh ids each frame make every
+     * object take the scene set on its first use. */
+    snap_serial++;
+    *(volatile u32 *)(scene_snap_src + 0x20) = 0x7e000000u | (snap_serial & 0xffff);
+    *(volatile s16 *)(scene_snap_src + 0x24) = (s16)(0x7000 | (snap_serial & 0x7ff));
+    for (k = 0; k < SL_HI - SL_LO; k += 4) *(u32 *)(scene_lights + k) = *(volatile u32 *)(scene_snap_src + SL_LO + k);
+    scene_light_id = (s16)(0x7800 | (snap_serial & 0x7ff));     /* our light list: an id of its own */
     scene_state_area = area;
 }
 void lsw1_static_lights_pre(u32 *regs)
 {
-    u8 *area = GAME_cur_area;
-    float *g = (float *)regs[W_A1];
+    u8 *area = GAME_cur_area, *gl = (u8 *)regs[W_A1];
+    float *g = (float *)gl;
+    int k;
     if (!lsw1_scene_lit || !area || area != scene_state_area || !g) return;
     if (!(*(volatile s32 *)(area + 0x11c) >= LSW1_FIRST_AREA || diner_now(area))) return;
     /* only while the global holds the engine's default set (ambient 0.5, lights (1, .5, .5) (.5, 1, .5) (.5, .5, 1)):
      * nothing was made current for this draw. A character's own set (made current by its draw) is kept. */
     if (g[0x38 / 4] != 0.5f || g[0x3c / 4] != 0.5f || g[0x40 / 4] != 0.5f || g[0x68 / 4] != 1.0f || g[0x6c / 4] != 0.5f || g[0x78 / 4] != 1.0f) return;
-    *(u32 *)(scene_state + 0x34) = 0;
+    for (k = 0; k < 0x1a0; k += 4) *(u32 *)(scene_state + k) = *(volatile u32 *)(gl + k);       /* the live state ... */
+    for (k = 0; k < SL_HI - SL_LO; k += 4) *(u32 *)(scene_state + SL_LO + k) = *(u32 *)(scene_lights + k);   /* ... lit by the scene */
+    /* a count of our own: follows the global's changes (fade, fog) and changes every frame (0x36270 resets the global's to -1
+     * each frame: an object recorded last frame must not keep last frame's light list) */
+    *(u32 *)(scene_state + 0x20) = (*(u32 *)(scene_state + 0x20) ^ 0x40000000u) + (snap_serial << 20);
+    *(s16 *)(scene_state + 0x24) = scene_light_id;
+    *(u32 *)(scene_state + 0x34) = 0; *(u32 *)(scene_state + 0x104) = 0;   /* cached GE lists: rebuilt in this frame's memory */
+    *(u32 *)(scene_state + 0x164) = 0; *(u32 *)(scene_state + 0x17c) = 0;
     regs[W_A1] = (u32)scene_state;
 }
 void lsw1_scenelights_pre(u32 *regs)

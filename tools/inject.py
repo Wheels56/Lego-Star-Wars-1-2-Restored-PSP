@@ -19,8 +19,7 @@ HOOK KINDS (ADDR is a module-relative Ghidra address; SYM a function in the blob
                        [34..65]=$f0..$f31 raw bits, [66]=fcr31.  Everything is saved before and RESTORED FROM regs[]
                        after the handler (edits take effect, e.g. regs[34+12]=0 zeroes f12), then the displaced
                        instrs run and it jumps to ADDR+8.  Displaced instrs must be position independent.
-                       Frame is 288 bytes on the game stack.  See tools
-t\bh_abi.h (also BH_F()/BH_FREG()).
+                       Frame is 288 bytes on the game stack.  See tools\rt\bh_abi.h (also BH_F()/BH_FREG()).
   --jal     ADDR=SYM   the existing `jal X` at ADDR becomes `jal SYM`; its existing R_MIPS_26 reloc entry is edited
                        (addr_seg -> 2), no entry added.  SYM keeps the normal C ABI (args in a0-a3, the delay slot stays).  NOT ABI safe for
                        float args / >4 int args / odd-$f callee-saved regs: prefer --wrap.

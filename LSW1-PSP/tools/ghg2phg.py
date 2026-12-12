@@ -232,17 +232,19 @@ def lift_decals(geoms, mats, texs, lift=4.0):
         if not tris: continue
         P = np.array([[v['pos'] for v in t[1]] for t in tris], float)
         n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0]); ln = np.linalg.norm(n, axis=1); ok = ln > 1e-6
-        n[ok] /= ln[ok, None]; ax = np.abs(n).argmax(1); sg = np.sign(n[np.arange(len(n)), ax]); sg[sg == 0] = 1
+        n[ok] /= ln[ok, None]; n0 = n.copy(); ax = np.abs(n).argmax(1); sg = np.sign(n[np.arange(len(n)), ax]); sg[sg == 0] = 1
         n *= sg[:, None]; d = (n * P[:, 0]).sum(1); lo = P.min(1); hi = P.max(1)
         seet = [see_through(m[2][0]) for m in ms]
         buckets = {}
-        for i in np.nonzero(ok)[0]: buckets.setdefault((tuple(np.round(n[i], 1)), int(round(d[i] / 2))), []).append(i)
+        for i in np.nonzero(ok)[0]: buckets.setdefault((tuple(np.round(n[i], 1)), int(np.floor(d[i] / 2))), []).append(i)
         up = set()
-        for L in buckets.values():
+        for (nk, dk), L in buckets.items():
+            cand = L + buckets.get((nk, dk + 1), [])          # a plane on a bucket edge: its pair can sit in the next one
             for x in range(len(L)):
-                for y in range(x + 1, len(L)):
-                    i, j = L[x], L[y]; ki, kj = tris[i][0], tris[j][0]
-                    if ki == kj or ms[ki][2][0] == ms[kj][2][0] or abs(np.dot(n[i], n[j])) < 0.999 or abs(d[i] - d[j]) > 1.0: continue
+                for y in range(x + 1, len(cand)):
+                    i, j = L[x], cand[y]; ki, kj = tris[i][0], tris[j][0]
+                    # layers face the same way (back-to-back faces, e.g. vehicle panels, are not prints)
+                    if ki == kj or ms[ki][2][0] == ms[kj][2][0] or np.dot(n0[i], n0[j]) < 0.999 or abs(d[i] - d[j]) > 1.0: continue
                     if np.any(lo[i] > hi[j] + 0.5) or np.any(lo[j] > hi[i] + 0.5): continue      # not overlapping
                     if seet[ki] != seet[kj]: up.add(i if seet[ki] else j)       # the see-through one is the print
                     else: up.add(i if ki > kj else j)                          # else the one the PS2 draws later wins the tie

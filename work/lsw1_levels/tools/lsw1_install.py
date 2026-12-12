@@ -210,7 +210,7 @@ def main():
 
     # ---- SetHint remap: LSW1 hint ids 600-659 are LSW2 hints' ids; give LSW1's hints NEW text ids ------------------
     hint_ids = set()
-    hrx = re.compile(rb'(?:(?:SetHint|SetHintComplete|CancelHint)\s+"id=|(?:HintAvailable|HintComplete)\s+"|CurrentHintId\s*==\s*")(\d+)"', re.I)
+    hrx = re.compile(rb'(?:(?:SetHint|SetHintComplete|CancelHint)\s+"id=|(?:HintAvailable|HintComplete)\s+"|CurrentHintId\s*[!=]=\s*"?)(\d+)\b', re.I)
     for p in plan:
         for src in [x['sd'] + '/ai' for x in p['areas']] + [p['chap'] + '/ai']:
             for f in sorted(glob.glob(src + '/*.scp'), key=lambda p: p.upper().replace('/', chr(92)).split(chr(92))):
@@ -275,7 +275,8 @@ def main():
     json.dump({str(k): v for k, v in sorted(text_add_all.items())}, open(out + '/text_add.json', 'w'), indent=1, ensure_ascii=False)
     # every hint command takes the new id (SetHint / SetHintComplete / CancelHint "id=N", HintAvailable / HintComplete "N",
     # CurrentHintId == "N"): LSW1's 601.. are LSW2's own hints on the PSP (SetHintComplete marked those complete in the save)
-    hrepl = (lambda d: re.sub(rb'((?:SetHint|SetHintComplete|CancelHint)\s+"id=|(?:HintAvailable|HintComplete)\s+"|CurrentHintId\s*==\s*")(\d+)(")',
+    # CurrentHintId is compared quoted or bare, with == or != (Negotiations A level1.scp)
+    hrepl = (lambda d: re.sub(rb'((?:SetHint|SetHintComplete|CancelHint)\s+"id=|(?:HintAvailable|HintComplete)\s+"|CurrentHintId\s*[!=]=\s*"?)(\d+)(\b)',
                               lambda m: m.group(1) + str(hint_map.get(int(m.group(2)), int(m.group(2)))).encode() + m.group(3), d, flags=re.I)) \
         if hint_map else (lambda d: d)
 

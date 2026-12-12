@@ -127,10 +127,11 @@ def encode_mesh(strips, vtype, header, xform, orient=None, notex=False, extra_pr
                 elif f=='f': struct.pack_into('<ff',rec,o,u,v)
             if 'c' in F:
                 o,f,_=F['c']
-                if rgb1x: c=(min(127,c[0]>>1),min(127,c[1]>>1),min(127,c[2]>>1),c[3])   # col5551 / 8888 double it back
-                if f=='H': struct.pack_into('<H',rec,o,col5551(c))
+                if f=='H': struct.pack_into('<H',rec,o,col5551((c[0]>>1,c[1]>>1,c[2]>>1,c[3]) if rgb1x else c))   # col5551 doubles (exact at 5 bits)
                 else:
-                    r,g,b,a=[min(255,q*2) for q in c]; struct.pack_into('<I',rec,o,r|(g<<8)|(b<<16)|(a<<24))
+                    r,g,b,a=[min(255,q*2) for q in c]
+                    if rgb1x: r,g,b=[min(255,q) for q in c[:3]]                  # 8888: the PS2 value as it is
+                    struct.pack_into('<I',rec,o,r|(g<<8)|(b<<16)|(a<<24))
             if 'n' in F:
                 o,f,_=F['n']; n=vx[6] if len(vx)>6 and os.environ.get('GEN_DATA_NORMALS','1')=='1' else nrm((x,y,z))   # MATFIX
                 if f=='b': struct.pack_into('<bbb',rec,o,*[max(-127,min(127,int(q*127))) for q in n])

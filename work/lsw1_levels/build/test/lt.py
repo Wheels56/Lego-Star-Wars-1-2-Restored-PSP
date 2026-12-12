@@ -46,15 +46,19 @@ def shot(f, name):
         except Exception as e: print('shot %s failed (%s)' % (name, e), flush=True); time.sleep(1)
 
 def wait_area(f, want, timeout, presses_max=3):
-    t = time.time(); k = 0; presses = 0
+    t = time.time(); k = 0; presses = 0; pend = None; crawl_presses = 0
     while time.time() - t < timeout:
         f.wait_frames(30)
         if area(f) == want and f.player() > 0x08800000 and f.read_u32(NEXT_LEVEL) == 0xffffffff:
             f.wait_frames(120); return True
         k += 1
         if k % 6 == 0 and f.player() < 0x08800000 and presses < presses_max: f.press("start", wait=False); presses += 1
-        # a story crawl (e.g. the chapter's opening text) holds the area change until START, with the old player still set
-        if k % 6 == 0 and area(f) == want and f.read_u32(NEXT_LEVEL) != 0xffffffff: f.press("start", wait=False)
+        # a story crawl (e.g. the chapter's opening text) holds the area change until START, with the old player still set;
+        # an ordinary load can take ~40 s too (Cruiser_F), so only after 20 s in that state and at most 8 presses
+        if area(f) == want and f.read_u32(NEXT_LEVEL) != 0xffffffff:
+            if pend is None: pend = time.time()
+            if time.time() - pend > 20 and k % 6 == 0 and crawl_presses < 8: f.press("start", wait=False); crawl_presses += 1
+        else: pend = None
     return False
 
 def walk_across(f, px, pz, sign, want, shotname, axis=0, y=0.05):
