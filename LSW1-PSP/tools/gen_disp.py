@@ -433,6 +433,8 @@ def push_decals(ps):
 
 
 DECAL_MIN = float(os.environ.get('GEN_DECAL_MIN', '0.003'))
+DECAL_ZBIAS = float(os.environ.get('GEN_DECAL_ZBIAS', '16'))      # depth steps (of 65535) a decal is drawn nearer; 0 = off
+ZPOS_ENGINE = 32767.0                                             # LSW2's viewport Z position (0x4746fffe, read from RAM)
 
 
 def decal_relations(ps, gap=None):
@@ -662,6 +664,7 @@ def order_decals(parts, obj_parts, mats, osc=None):
             if rank.get(fr, 0) < r: rank[fr] = r; ch = True
         if not ch: break
     for pi, r in rank.items(): parts[pi]['drank'] = r
+    for fr, bk in pairs: parts[fr]['decal_front'] = True        # depth bias at emission (DECAL_ZBIAS)
     # moves: move the flat FRONT part forward (or, if only the back part is flat, the back part backward)
     move = {}
     for (fr, bk), (gap, n) in pairs.items():
@@ -1034,6 +1037,13 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
             orient = (cen, -1 if big else 1)      # environment shells face inward, props outward
         notex = mats[p['mat']]['tex'] < 0 and os.environ.get('GEN_NOTEX_TME', '0') == '1'
         pre_, post_ = matfix_blend_cmds(M, vt)       # MATFIX: PS2 blend equations the material list cannot express
+        if p.get('decal_front') and DECAL_ZBIAS:
+            # A decal drawn after its base wins only where its 16-bit depth >= the base's (GEQUAL): with 0-3 mm between them
+            # the rounding decides pixel by pixel and changes as the camera moves (the Diner's flicker). Shift the decal's
+            # depth DECAL_ZBIAS steps nearer for its own draw (viewport Z position, GE 0x47) and restore the engine's value
+            # (32767, set once per frame with Z scale -32768 and clamp 0..65535); its position in the world is unchanged.
+            pre_ = [0x47 << 24 | emit.f24(ZPOS_ENGINE + DECAL_ZBIAS)] + list(pre_)
+            post_ = list(post_) + [0x47 << 24 | emit.f24(ZPOS_ENGINE)]
         if M.get('blend') == 4 and pre_:              # Cd*(1+As) = Cs*Cd + Cd*As with Cs = 1: white vertex RGB + TFX ADD
             p['strips'] = [[v[:5] + ((0x80, 0x80, 0x80, v[5][3]),) + v[6:] for v in s_] for s_ in p['strips']]
         blk, org = emit.encode_mesh(p['strips'], vt, bytes(hdr), xf, orient, notex, pre_, post_)
