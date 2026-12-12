@@ -240,8 +240,9 @@ static u8 hint_saved;
  * HUD calls was not enough (the owner still saw the meter), reporting it everywhere was (owner-tested: hub HUD, studs
  * 0 -> 140 to the total), except that no chapter door was entered: door detection reads the number before the door
  * handler runs. So once the Diner is loaded (no area change pending) it reports the hub's number every frame
- * (lsw1_hubnum_frame), and the two per-frame calls that detect and run doors see its own number again: 0xf53d8
- * (0x1a0860 -> door handler 0x125d3c) and 0xf5548 (character update 0x13a5c4 -> 0x125d3c / 0x12debc).
+ * (lsw1_hubnum_frame), and the two calls that detect and run doors see its own number again: 0xf53d8 (0x1a0860 ->
+ * door handler 0x125d3c) and 0x13b648 (door triggers 0x12debc, called by the character update 0x13a5c4; wrapping the
+ * whole character update kept stud pickups - which it also runs - on the level's number: the meter came back).
  * lsw1_diner_hub = 0 turns it off (A/B). */
 volatile s32 lsw1_diner_hub = 1;
 static u8 *hub_area; static s32 hub_real = -1;

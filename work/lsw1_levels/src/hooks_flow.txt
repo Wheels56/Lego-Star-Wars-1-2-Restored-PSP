@@ -62,4 +62,4 @@ hook 0x00206ac0 lsw1_lobby_hook             # after strcpy(session+0x6c, lobby g
 wrap 0x000f56e0 lsw1_autohint_pre,lsw1_autohint_post   # per-frame jal 0x1444e0 (LSW2 automated hints 600-611): off in LSW1 levels + Diner (level rec +0x2e |= 4 for the call)
 wrap 0x0012ff88 lsw1_surfaces_area,-      # area start 0x12f958, near its end: LSW1's ground table in LSW1's areas and the Diner, LSW2's elsewhere
 wrap 0x000f53d8 lsw1_realnum_pre,lsw1_realnum_post   # door detection 0x1a0860: the Diner's own level number (the rest of the frame: the hub's, lsw1_flow.c)
-wrap 0x000f5548 lsw1_realnum_pre,lsw1_realnum_post   # character update 0x13a5c4 (doors 0x125d3c / 0x12debc): the Diner's own level number
+wrap 0x0013b648 lsw1_realnum_pre,lsw1_realnum_post   # door triggers 0x12debc (-> 0x125d3c) in the character update: the Diner's own number (stud pickups stay on the hub's)

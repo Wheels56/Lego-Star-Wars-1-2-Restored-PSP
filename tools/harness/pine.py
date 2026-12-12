@@ -39,6 +39,14 @@ class Pine:
     def write32(self, a, v): self._call(struct.pack('<BII', self.W32, a, v & 0xffffffff))
     def write8(self, a, v): self._call(struct.pack('<BIB', self.W8, a, v & 0xff))
     def read(self, a, n): return b''.join(struct.pack('<I', self.read32(a + k)) for k in range(0, n, 4))[:n]
+    def read_block(self, a, n, batch=40000):
+        """n bytes from a (8-byte aligned), many R64 commands per PINE message"""
+        out = bytearray()
+        for base in range(a, a + n, 8 * batch):
+            k = min(batch, (a + n - base + 7) // 8)
+            body = self._call(b''.join(struct.pack('<BI', self.R64, base + 8 * i) for i in range(k)))
+            out += body[:8 * k]
+        return bytes(out[:n])
     def readf(self, a): return struct.unpack('<f', struct.pack('<I', self.read32(a)))[0]
     def writef(self, a, v): self.write32(a, struct.unpack('<I', struct.pack('<f', v))[0])
     def status(self): return struct.unpack('<I', self._call(struct.pack('<B', self.STATUS)))[0]   # 0 running, 1 paused, 2 shutdown
