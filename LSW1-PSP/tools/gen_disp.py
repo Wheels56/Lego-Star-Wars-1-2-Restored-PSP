@@ -448,15 +448,15 @@ def floor_mirror(m):
     return det < 0 and m[5] < 0 and abs(m[4]) < 1e-3 and abs(m[6]) < 1e-3 and abs(m[1]) < 1e-3 and abs(m[9]) < 1e-3
 
 
-def depth_layers(insts, parts, draws):
+def depth_layers(insts, parts, draws, mats):
     """Coplanar layers BETWEEN instances, which order_decals (one object at a time) does not see. PS2 resolves them
     with its deep depth buffer and draw order; on the PSP's 16-bit buffer they z-fight and flicker as the camera moves:
     the Diner's door-lock lights on their sign faces, the stools' glow discs 2 mm over the floor, and every object
     touching the floor against its own reflection.
       * when faces of two instances' parts lie on one plane (XDECAL_GAP) and overlap, the one PS2 shows on top gets a
-        layer rank (the rank of what it lies on + 1; order_decals' fronts count as 1): a dynamic special over the static
-        scene (drawn after it), else a part at most half the other's size; only parts up to XDECAL_AREA. Emission draws
-        it DECAL_ZBIAS steps nearer (+4 per rank above 1).
+        layer rank (the rank of what it lies on + 1; order_decals' fronts count as 1): for an exact tie the later
+        material in draw order (PS2's tie rule), for a gap of a few mm the part at most half the other's size; only
+        parts up to XDECAL_AREA. Emission draws it DECAL_ZBIAS steps nearer (+4 per rank above 1).
       * draws of floor reflections (floor_mirror) whose part reaches the floor use copies of their parts that emission
         draws REFL_ZBIAS steps farther, so a real object always wins where it meets its reflection at the floor (parts
         wholly under the floor cannot meet their twin and keep the shared mesh).
@@ -497,7 +497,8 @@ def depth_layers(insts, parts, draws):
     for k, cl in surf.items():
         for e in cl:
             n = e[0]; buckets.setdefault((round(n[0], 1), round(n[1], 1), round(n[2], 1), round(e[1] / 0.05)), []).append((k, e))
-    dyn = lambda k: bool(insts[k[0]]['flags'] & 0x20)
+    gorder = {g: i for i, g in enumerate(sorted(set(m_['group'] for m_ in mats)))}
+    mkey = lambda mi: (gorder.get(mats[mi]['group'], 0), mats[mi].get('ord', mi), mi)
     on = {}                                     # front part -> back parts
     seen = set()
     for bk, lst in buckets.items():
@@ -514,9 +515,16 @@ def depth_layers(insts, parts, draws):
                 if not all(min(e[3][a], e2[3][a]) - max(e[2][a], e2[2][a]) > 0.005 for a in range(3) if a != ax): continue
                 ins, ins2 = insts[k[0]], insts[k2[0]]
                 if ins['obj'] == ins2['obj'] and ins['m'] == ins2['m']: continue
-                # which one PS2 shows: specials (dynamic) are drawn after the static scene; otherwise the clearly
-                # smaller part is the layer on top (a sign on a wall); near-equal static pairs are left alone
-                if dyn(k) != dyn(k2): fr, bk_ = (k, k2) if dyn(k) else (k2, k)
+                # which one PS2 shows. Exactly coplanar (<= 0.5 mm): its deep depth buffer ties, and the later draw
+                # wins - the later material in draw order (group, then order), as order_decals decides inside an object
+                # (the Diner's door signs: the purple face, material 103, over the lock plate's black field, 94/95, at
+                # the same z). A real gap of a few mm: PS2 resolves it by depth; the clearly smaller part is the layer
+                # on the surface's visible side (a stool's glow disc 2 mm over the floor). Otherwise left alone.
+                gap = e[1] - e2[1] if n[0] * n2[0] + n[1] * n2[1] + n[2] * n2[2] > 0 else e[1] + e2[1]
+                if abs(gap) <= 0.0005:
+                    ka, kb = mkey(parts[k[1]]['mat']), mkey(parts[k2[1]]['mat'])
+                    if ka == kb: continue
+                    fr, bk_ = (k, k2) if ka > kb else (k2, k)
                 elif tarea[k] * 2 <= tarea[k2]: fr, bk_ = k, k2
                 elif tarea[k2] * 2 <= tarea[k]: fr, bk_ = k2, k
                 else: continue
@@ -894,7 +902,7 @@ def _gen_core(name, objs, insts, mats, parts, obj_parts, norm, specs):
                     draws.append(dict(base_draw, mat=pm))
 
     if os.environ.get('GEN_DEPTH_LAYERS', '1') == '1' and not gen.direct:   # level scenes (not ghg2phg's character models)
-        nl_, nc_ = depth_layers(insts, parts, draws)
+        nl_, nc_ = depth_layers(insts, parts, draws, mats)
         print('  depth layers: %d parts on other instances\' surfaces, %d reflection part copies' % (nl_, nc_))
     miss = SCENE_SKIP_DRAWS.get(name.lower(), set()) - skipped
     if miss:      # a rule that matches nothing means the scene's numbering changed and the draw is back
