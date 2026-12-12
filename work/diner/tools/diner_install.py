@@ -61,10 +61,6 @@ def main():
             if not re.search(rb'(?im)^\s*music\s*=', data) and os.path.exists('%s/%s.at3' % (I.MUSIC_DIR, I.HUB_MUSIC[0].lower())):
                 data = ('music="%s"\r\nmusic_other="%s"\r\n' % I.HUB_MUSIC).encode() + data
         if ext == 'for': data, _ = forcefile.convert(data)
-        if ext == 'rtl':                  # interior lights unflagged for the scene (rtlfix: engine-lit statics drew black)
-            import rtlfix
-            data, st = rtlfix.scene_lights(data, open(gsc, 'rb').read())
-            print('  map_e.rtl: scene lights %s' % st)
         if ext == 'ter': g_ = open(gsc, 'rb').read(); data, _ = terfix.door_unlink(data, g_); data, _ = terfix.unrotate_platforms(data, g_)
         if ext == 'anm':
             data = I.anm_filter(data, open(gsc, 'rb').read(), 'map_e', ptl)

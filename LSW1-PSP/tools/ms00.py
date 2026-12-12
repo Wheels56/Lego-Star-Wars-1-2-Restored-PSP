@@ -179,8 +179,9 @@ def lit_doubled(g):
 
 def convert(chunk, file_off=0, stats=None, lit2x=False):
     """stats: optional list (per material index) of dicts for alpha_class (gen_disp._matfix_stats).
-    lit2x (level scenes): engine-lit materials keep LSW1's 2x colour scale - textured ones unchanged (gen_disp draws
-    them with TFUNC colour doubling), untextured ones min(1, 2 x colour) (the texture function does not apply)."""
+    lit2x (level scenes): engine-lit materials keep LSW1's PS2 colours - textured ones are drawn with TFUNC colour
+    doubling (gen_disp), untextured ones are not doubled: LSW1 draws them at vertex colour = material x 128 x light
+    (GS dump of the Diner: sign caps of 0.655 grey at 0.655 x 128 x ambient), half the textured scale."""
     n = struct.unpack_from('<I', chunk, 8)[0]
     out = bytearray(chunk[:16])
     fix = os.environ.get('MS_MATFIX', '1') == '1'
@@ -192,7 +193,7 @@ def convert(chunk, file_off=0, stats=None, lit2x=False):
         c = struct.unpack_from('<3f', g, 0x180)
         lit = lit2x and (struct.unpack_from('<I', g, 0x16c)[0] >> 16) & 3 != 2 and g[0x1c5] not in (0x81, 0x83)
         if lit and lit_doubled(g): pass                                       # PS2 scale; TFUNC x2 at draw time
-        elif lit: struct.pack_into('<3f', m, 0x284, *[min(1.0, 2.0 * x) for x in c])   # untextured: no TFUNC
+        elif lit: pass                                                        # untextured: PS2 colour, no x2
         elif all(abs(x - 0.5) < 1e-6 for x in c): struct.pack_into('<3f', m, 0x284, 1.0, 1.0, 1.0)
         if fix:
             a, a2, nt = fix_attrib(g, stats[i] if stats and i < len(stats) else None)

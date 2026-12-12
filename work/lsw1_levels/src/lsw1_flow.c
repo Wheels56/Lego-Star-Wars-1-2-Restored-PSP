@@ -318,6 +318,93 @@ void lsw1_surfaces_area(u32 *regs)
     u8 *area = (u8 *)regs[W_A0];
     if (area) surfaces(*(volatile s32 *)(area + 0x11c) >= LSW1_FIRST_AREA || diner_now(area));
 }
+
+/* ---------------------------------------------------------------- LSW1 scene lights
+ * LSW2's PSP engine lights every engine-lit static mesh with ONE light set a frame, looked up at the player (0x1d47a8:
+ * 0xaa178 -> 0xa9368 with t0 = 0x10, i.e. only lights flagged for the scene, +0x5e, whose range reaches the player;
+ * set: light colours +0x78/+0x84/+0x90, directions +0x9c/+0xa8/+0xb4, ambient +0xc0), made current by 0x1d4670.
+ * The lookup doubles light colours (the Diner's sun 0.868 -> 1.736); 0x35748 halves the ambient, 0x357cc takes the
+ * lights as they are and the GE clamps them at 1.0.
+ * LSW1 (PS2, GS dump of the Diner's main room from two player positions 9.5 apart: every scenery vertex colour
+ * identical) lights these materials (FUN_0011cd30's set +0x10) with the area's flagged lights wherever they are,
+ * ranges ignored: vertex = material x 128 x (flagged ambient + 2 x flagged directional x max(0, N.d)) - the floor of
+ * every sign cap / face is exactly material x ambient rec 0, the lit levels fit 2 x sun (residual 0.014).
+ * So for LSW1's areas (pre of jal 0x1d4670 at 0x1d4838, a0 = the set): the ambient is the flagged ambient, the
+ * flagged directionals the range left out are added, and every light is halved (GE light = half of LSW1's, as the
+ * halved ambient already is; ms00 / gen_disp LIT2X double textured materials back). Characters keep their own
+ * lookup (t0 = -1, 0x139bf0), untouched. Measured: sign caps 177 / 158 / 169 (lights clamped) -> 161 / 147 / 153,
+ * PS2 159 / 141 / 150. lsw1_scene_lit = 0 turns it off (A/B). */
+volatile s32 lsw1_scene_lit = 1;
+/* The engine-lit STATIC lists (0x14b58, its jal 0x367d4 at 0x15078) are lit with whatever the live global light set
+ * (0x81598) holds when they are built: in the Diner the last set made current - characters', then the HUD icons'
+ * default (ambient 0.5, three axis lights tinted red / green / blue). PPSSPP GE frame dump of the episode hall: draws
+ * 2264-6897 (every static lit mesh, the hall's sign caps among them) ran with that RGB set - lilac, changing with the
+ * camera - while only the specials (0x13124) got the scene set, from the snapshot the scene draw takes of the global
+ * (0x140c0: jal 0x36224 at 0x14228 copies it into *(DISP + 0x80)). So in LSW1's areas the static lists take a copy of
+ * that snapshot (the same lights the specials and LSW1 use). Its cached GE light list (+0x34, built in the frame's
+ * display-list memory by 0x36380) is cleared on every use, so it can never point into an older frame. */
+static u8 scene_state[0x1a0] __attribute__((aligned(16)));
+static u8 *scene_state_area; static u8 *scene_snap_src; static u32 snap_serial;
+void lsw1_scenesnap_pre(u32 *regs) { scene_snap_src = (u8 *)regs[W_A0]; }
+void lsw1_scenesnap_post(u32 *regs)
+{
+    u8 *area = GAME_cur_area;
+    int k;
+    (void)regs;
+    if (!scene_snap_src || !area) return;
+    if (lsw1_scene_lit && (*(volatile s32 *)(area + 0x11c) >= LSW1_FIRST_AREA || diner_now(area))) {
+        /* 0x367d4 skips an object whose recorded change count (+0x20) equals the state's: the snapshot copies the
+         * global's count, so an object last set from the global (0x3e60c: the HUD's default RGB set) kept that light
+         * list when the specials (0x13124) asked for the snapshot - the hall's sign caps drew lilac. Fresh ids each
+         * frame make every object take the scene set on its first use. */
+        snap_serial++;
+        *(volatile u32 *)(scene_snap_src + 0x20) = 0x7e000000u | (snap_serial & 0xffff);
+        *(volatile s16 *)(scene_snap_src + 0x24) = (s16)(0x7000 | (snap_serial & 0x7ff));
+    }
+    for (k = 0; k < 0x1a0; k += 4) *(u32 *)(scene_state + k) = *(volatile u32 *)(scene_snap_src + k);
+    *(u32 *)(scene_state + 0x20) ^= 0x00800000u;                    /* our copy: ids of its own */
+    *(s16 *)(scene_state + 0x24) ^= 0x0800;
+    scene_state_area = area;
+}
+void lsw1_static_lights_pre(u32 *regs)
+{
+    u8 *area = GAME_cur_area;
+    float *g = (float *)regs[W_A1];
+    if (!lsw1_scene_lit || !area || area != scene_state_area || !g) return;
+    if (!(*(volatile s32 *)(area + 0x11c) >= LSW1_FIRST_AREA || diner_now(area))) return;
+    /* only while the global holds the engine's default set (ambient 0.5, lights (1, .5, .5) (.5, 1, .5) (.5, .5, 1)):
+     * nothing was made current for this draw. A character's own set (made current by its draw) is kept. */
+    if (g[0x38 / 4] != 0.5f || g[0x3c / 4] != 0.5f || g[0x40 / 4] != 0.5f || g[0x68 / 4] != 1.0f || g[0x6c / 4] != 0.5f || g[0x78 / 4] != 1.0f) return;
+    *(u32 *)(scene_state + 0x34) = 0;
+    regs[W_A1] = (u32)scene_state;
+}
+void lsw1_scenelights_pre(u32 *regs)
+{
+    u8 *area = GAME_cur_area, *set = (u8 *)regs[W_A0], *rtl, *r;
+    float *col, *dir;
+    int k, s, have;
+    if (!lsw1_scene_lit || !area || !set) return;
+    if (!(*(volatile s32 *)(area + 0x11c) >= LSW1_FIRST_AREA || diner_now(area))) return;
+    rtl = *(u8 **)(area + 0x113c);
+    if (!rtl) return;
+    col = (float *)(set + 0x78); dir = (float *)(set + 0x9c);
+    for (s = 0; s < 9; s++) col[s] *= 0.5f;                         /* the lookup's 2x: half of LSW1's light, as the ambient */
+    for (k = 0; k < 128; k++) {
+        r = rtl + 4 + k * 0x8c;
+        if (!*(volatile u16 *)(r + 0x5e)) continue;
+        if (r[0x58] == 1) { float *c = (float *)(r + 0x24), *a = (float *)(set + 0xc0); a[0] = c[0]; a[1] = c[1]; a[2] = c[2]; }
+        else if (r[0x58] == 4) {
+            float *d = (float *)(r + 0x0c), *c = (float *)(r + 0x18);
+            for (have = 0, s = 0; s < 3 && !have; s++)
+                have = dir[s * 3] == d[0] && dir[s * 3 + 1] == d[1] && dir[s * 3 + 2] == d[2] && col[s * 3] + col[s * 3 + 1] + col[s * 3 + 2] > 0.0f;
+            if (have) continue;
+            for (s = 0; s < 3; s++) if (col[s * 3] + col[s * 3 + 1] + col[s * 3 + 2] <= 0.0f) break;
+            if (s == 3) continue;                                        /* all three in use (none of LSW1's areas) */
+            col[s * 3] = c[0]; col[s * 3 + 1] = c[1]; col[s * 3 + 2] = c[2];
+            dir[s * 3] = d[0]; dir[s * 3 + 1] = d[1]; dir[s * 3 + 2] = d[2];
+        }
+    }
+}
 /* hook 0x0012d9d4 in 0x12d9c0(area), displaced `sw s7,0x88(sp) ; sw fp,0x8c(sp)`; s6 = area struct */
 static void area_start_body(u32 *regs)
 {
