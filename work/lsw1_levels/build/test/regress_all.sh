@@ -11,7 +11,8 @@
 #   the viewer behaves differently with a GPU renderer). Pictures in SHOTDIR are read from emulated VRAM, so they are blank
 #   or old except from kits_diner. Bad game memory accesses are logged and listed at the end (PPSSPP_BADMEM=log; =break
 #   makes them stop the test, as crashes). The parts run at the same time, each emulator on its own debugger port and memory
-#   stick: LT_PORT (default 45011) for the sweep, +1 the level ends, +2 lsw2, +3.. REGR_LANES (default 3) lanes of the rest.
+#   stick: LT_PORT (default 45011) for the sweep, +1 and +2 two lanes of level-end cases, +3 lsw2, +4.. REGR_LANES (default 3)
+#   lanes of the rest.
 #   With a 1.20.4 emulator (or on Windows) everything runs as before: one emulator at a time, software graphics, real time.
 cd "$(dirname "$0")/../../../.."; P="$PWD"; L="$P/work/lsw1_levels/build/logs"; T="$P/work/lsw1_levels/build/test"; mkdir -p "$L"
 if [ -z "$PY" ]; then [ -x tools/venv/Scripts/python.exe ] && PY="$P/tools/venv/Scripts/python.exe" || PY="$P/tools/venv-mac/bin/python"; fi
@@ -37,12 +38,30 @@ run() {   # run PORT GFX NAME script args: one script of the rest part; its summ
 sweep() { t=$(now); rm -f "$L/regr_sweep.json" "$L/regr_emu_sweep.log"; pt=$(port 0)
   (cd "$T" && LT_PORT=$pt PPSSPP_GRAPHICS=$G_FAST LT_EMU_LOG="$L/regr_emu_sweep.log" "$PY" -u sweep.py "$L/regr_sweep.json" > "$L/regr_sweep.out" 2>&1)
   echo "SWEEP LSW1 ($(( $(now) - t )) s) $(tail -1 "$L/regr_sweep.out" | cut -c1-900)" > "$L/regr_sum_sweep.txt"; clean $pt; }
-lsw2() { t=$(now); rm -f "$L/regr_lsw2.json" "$L/regr_emu_lsw2.log"; pt=$(port 2)
+lsw2() { t=$(now); rm -f "$L/regr_lsw2.json" "$L/regr_emu_lsw2.log"; pt=$(port 3)
   (cd "$T" && LT_PORT=$pt PPSSPP_GRAPHICS=$G_FAST LT_EMU_LOG="$L/regr_emu_lsw2.log" "$PY" -u sweep_lsw2.py "$L/regr_lsw2.json" 60 61 62 63 119 120 121 122 170 171 172 173 174 175 176 > "$L/regr_lsw2.out" 2>&1)
   echo "SWEEP LSW2 ($(( $(now) - t )) s) $(tail -1 "$L/regr_lsw2.out" | cut -c1-700)" > "$L/regr_sum_lsw2.txt"; clean $pt; }
-ends() { t=$(now); rm -f "$L/regr_emu_ends.log"; pt=$(port 1)
-  (cd "$P/work/lsw1_levels/tools" && LT_PORT=$pt PPSSPP_GRAPHICS=$G_FAST LT_EMU_LOG="$L/regr_emu_ends.log" "$PY" -u check_level_end.py > "$L/regr_ends.out" 2>&1)
-  echo "LEVEL ENDS ($(( $(now) - t )) s) $(tail -1 "$L/regr_ends.out" | cut -c1-700)" > "$L/regr_sum_ends.txt"; clean $pt; }
+ends() { t=$(now); rm -f "$L"/regr_emu_ends*.log "$L"/regr_ends_*.out
+  if [ $V2 = 1 ]; then    # each case is its own run (it starts its own emulator anyway): two lanes take the next free case
+    CASES=$(cd "$P/work/lsw1_levels/tools" && "$PY" -c "import check_level_end as C; print(' '.join(C.CASES))")
+    rm -rf "$Q.ends"; mkdir -p "$Q.ends"; ends_lane 1 & ends_lane 2 & wait; rm -rf "$Q.ends"
+    for c in $CASES; do cat "$L/regr_ends_$c.out" 2>/dev/null; done > "$L/regr_ends.all"; rm -f "$L"/regr_ends_*.out
+    # one RESULT line for all cases, as check_level_end.py prints it for a whole run (a case with no result counts as FAIL)
+    "$PY" -c "
+import sys
+lines = [l for l in open(sys.argv[1], errors='replace') if l.startswith('RESULT:')]
+res = {c: any((' %s=ok' % c) in l for l in lines) for c in sys.argv[2:]}
+print('RESULT: %s  %s' % ('PASS' if all(res.values()) else 'FAIL', ' '.join('%s=%s' % (k, 'ok' if v else 'FAIL') for k, v in res.items())))
+" "$L/regr_ends.all" $CASES >> "$L/regr_ends.all"; mv "$L/regr_ends.all" "$L/regr_ends.out"
+  else pt=$(port 1)
+    (cd "$P/work/lsw1_levels/tools" && LT_PORT=$pt PPSSPP_GRAPHICS=$G_FAST LT_EMU_LOG="$L/regr_emu_ends.log" "$PY" -u check_level_end.py > "$L/regr_ends.out" 2>&1); clean $pt
+  fi
+  echo "LEVEL ENDS ($(( $(now) - t )) s) $(tail -1 "$L/regr_ends.out" | cut -c1-700)" > "$L/regr_sum_ends.txt"; }
+ends_lane() { pt=$(port $1)
+  for c in $CASES; do mkdir "$Q.ends/$c" 2>/dev/null || continue
+    (cd "$P/work/lsw1_levels/tools" && LT_PORT=$pt PPSSPP_GRAPHICS=$G_FAST LT_EMU_LOG="$L/regr_emu_ends_$c.log" "$PY" -u check_level_end.py $c > "$L/regr_ends_$c.out" 2>&1)
+    clean $pt
+  done; }
 # the rest: NAME GFX script args, longest first (the lanes take the next one that is free); printed in this file's old order
 REST="kits:$G_KITS:kits_diner.py targets:$G_REST:targets_diner.py crowd:$G_REST:crowd.py pages:$G_REST:shop_pages.py status:$G_REST:status_pages.py
  icons:$G_REST:ship_icons.py hover:$G_REST:yoda_hover.py,282 grid:$G_REST:grid_pages.py,diner gridc:$G_REST:grid_pages.py,cantina shop:$G_REST:shop_save.py
@@ -50,9 +69,8 @@ REST="kits:$G_KITS:kits_diner.py targets:$G_REST:targets_diner.py crowd:$G_REST:
  bonus60:$G_REST:realwarp.py,60,-1,1 bonus62:$G_REST:realwarp.py,62,-1,1 bonus119:$G_REST:realwarp.py,119,-1,1 bonus121:$G_REST:realwarp.py,121,-1,1
  bonus170:$G_REST:realwarp.py,170,-1,1 bonus172:$G_REST:realwarp.py,172,-1,1 bonus174:$G_REST:realwarp.py,174,-1,1"
 ORDER="bonus60 bonus62 bonus119 bonus121 bonus170 bonus172 bonus174 shop pages targets hover status kits skits slsw2 info story_1 icons grid gridc crowd"
-Q="$L/.regr_queue"
 lane() {   # lane N: takes the next free job of the rest part until none is left
-  pt=$(port $((2 + $1)))
+  pt=$(port $((3 + $1)))
   for job in $REST; do
     n=${job%%:*}; mkdir "$Q/$n" 2>/dev/null || continue
     r=${job#*:}; gx=${r%%:*}; a=${r#*:}
@@ -60,7 +78,8 @@ lane() {   # lane N: takes the next free job of the rest part until none is left
   done; }
 rest() { rm -rf "$Q"; mkdir -p "$Q"; k=1
   while [ $k -le $LANES ]; do if [ $V2 = 1 ]; then lane $k & else lane $k; fi; k=$((k + 1)); done; wait; rm -rf "$Q"; }
-T0=$(now); rm -f "$L"/regr_sum_*.txt
+Q="$L/.regr_queue"
+T0=$(now); rm -f "$L"/regr_sum_*.txt; touch "$L/.regr_start"
 has() { case " $PARTS " in *" $1 "*) return 0;; esac; return 1; }
 if [ $V2 = 1 ]; then      # the parts side by side, each on its own port; the rest on its lanes
   { has sweep && sweep; } &
@@ -81,7 +100,7 @@ for part in $PARTS; do case $part in
 esac; done
 rm -f "$L"/regr_sum_*.txt
 if [ $V2 = 1 ]; then      # bad memory accesses the emulator logged (not failures; PPSSPP_BADMEM=break makes them stop the test)
-  B=$(grep -ah "^LSW bad" "$L"/regr_emu_*.log 2>/dev/null | sed 's/: [0-9a-f]* at / at /; s/ (pc.*//; s/block[0-9]*_[0-9a-f]*_//' | sort | uniq -c | sort -rn)
+  B=$(find "$L" -name 'regr_emu_*.log' -newer "$L/.regr_start" -exec grep -ah "^LSW bad" {} + 2>/dev/null | sed 's/: [0-9a-f]* at / at /; s/ (pc.*//; s/block[0-9]*_[0-9a-f]*_//' | sort | uniq -c | sort -rn)
   [ -n "$B" ] && { echo "BAD MEMORY ACCESSES (logged, game ran on; first 100 per emulator):"; echo "$B" | head -12; }
 fi
-echo "REGRESSION DONE ($(( $(now) - T0 )) s)"
+rm -f "$L/.regr_start"; echo "REGRESSION DONE ($(( $(now) - T0 )) s)"
