@@ -1,5 +1,6 @@
 """The Diner's people: models loaded, crowd, Dexter and WA-7 over time. env SHOTDIR, UNLOCK=n (characters unlocked, 0 = new game), SECS, ROOM=x,z"""
 import os, sys, time, struct
+import emuclock as time   # game-time waits (see emuclock.py)
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..', '..', 'tools')); sys.path.insert(0, HERE)
 import clean_save, check_level_end as C, wincap

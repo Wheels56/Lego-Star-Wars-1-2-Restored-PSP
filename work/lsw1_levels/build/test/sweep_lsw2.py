@@ -1,5 +1,6 @@
 """Load every LSW2 area once (0..175): loads, model table healthy, all requested samples loaded, placed pickups = source file, frame rate."""
 import os, sys, time, struct, json, glob
+import emuclock as time   # game-time waits (see emuclock.py)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools'))
 import check_level_end as C
 sys.path.insert(0, os.path.join(C.ROOT, 'LSW1-PSP', 'tools')); import cnsfile

@@ -1,6 +1,7 @@
 """Yoda's hover: jump -> hover state, height, the actions LSW1 uses and whether their animations are loaded; jump again ends it.
 usage: yoda_hover.py AREA..   (an LSW2 area: must stay an ordinary jump)"""
 import os, sys, struct, time
+import emuclock as time   # game-time waits (see emuclock.py)
 HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, '..', '..', 'tools')); sys.path.insert(0, HERE)
 import check_level_end as C
 lt = C.lt; f = C.start()
@@ -9,8 +10,9 @@ HOVER = dict(up=0x4a, down=0x4b, land=0x4c, fly=0x25, idle=0xf, force=0x7c)
 ok = lambda p: 0x08800000 < p < 0x0c000000
 s16 = lambda a: struct.unpack('<h', f.read(a, 2))[0]
 txt = lambda a: f.read(a, 24).split(bytes(1))[0].decode('latin1') if ok(a) else hex(a)
-def ch(c): return dict(st=struct.unpack('<b', f.read(c + 0xd7d, 1))[0], hov=f.read(c + 0xd69, 1)[0], act=s16(c + 0x4e), cur=s16(c + 0x4c), play=s16(c + 0x4a),
-                       y=round(f.read_f32(c + 0x70), 3), ground=f.read(c + 0x291, 1)[0])
+def ch(c):      # one read of +0x4a..+0xd7d per sample: the fields of one moment, and one debugger round trip (a frame on PPSSPP 2.x)
+    b = f.read(c + 0x4a, 0xd7e - 0x4a); g = lambda o, fmt: struct.unpack_from(fmt, b, o - 0x4a)[0]
+    return dict(st=g(0xd7d, '<b'), hov=g(0xd69, '<B'), act=g(0x4e, '<h'), cur=g(0x4c, '<h'), play=g(0x4a, '<h'), y=round(g(0x70, '<f'), 3), ground=g(0x291, '<B'))
 def trace(c, n):
     out = []
     for _ in range(n):

@@ -3,6 +3,7 @@ r"""LSW1-levels single-player test helpers (2026-12-07).  Uses the project's PPS
 this folder, never work\harness.
 usage: tools\venv\Scripts\python.exe work\lsw1_levels\build\test\lt.py <stage> [args]"""
 import json, os, struct, sys, time
+import emuclock as time   # game-time waits (see emuclock.py)
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'harness'))

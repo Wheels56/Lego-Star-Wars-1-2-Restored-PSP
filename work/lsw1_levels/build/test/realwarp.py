@@ -1,6 +1,7 @@
 """realwarp.py AREA LEVEL [runs]: hub -> AREA after the game's own party set-up 0x117b20(c1, c2, level, area, 0), called on the game
 thread (stop at the door tick's frame call, run the function, put the registers back), as the hub door's menu does."""
 import os, sys, time, json
+import emuclock as time   # game-time waits (see emuclock.py)
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'tools'))
 import check_level_end as C
 lt = C.lt; B = 0x08804000; aid, lev = int(sys.argv[1]), int(sys.argv[2]) if len(sys.argv) > 2 else -1; FR = 0x1ed0dc    # called every frame from the main loop (0xf5514); 0x66580 (before) runs only when area +0x12c->+4 has bit 8 (LSW2's hub, not the LSW1 Diner a new game starts in now)
