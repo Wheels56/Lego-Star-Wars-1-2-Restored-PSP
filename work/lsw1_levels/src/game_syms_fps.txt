@@ -1,0 +1,6 @@
+# Show FPS (lsw1_fps.c). Read from BOOT.BIN (gp = 0x262868).
+GAMEFPS_opt            0x0036e890   # u8 saved option block byte +12 (spare): 1 = show the frame counter
+GAMEFPS_opt_edit       0x0036ef54   # u8 Options-menu edit copy of the above
+GAMEFPS_font           0x0025ba50   # u32 gp-0x6e18: menu font passed to the menu text routine
+GAMEFPS_wscale         0x0025ba44   # float gp-0x6e24: menu text width factor
+GAMEFPS_text           0x000c76a8   # (text, font, r, g, b, alpha; x, y, z, sx, sy, s, s) menu text, game ABI

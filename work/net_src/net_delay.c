@@ -133,6 +133,14 @@ void net_delay_reset(void *session)
 /* ---- Options menu item ------------------------------------------------------------------------------- */
 static char opt_label[48];
 
+/* Rows other modules add after ours, before Accept/Back (weak: builds without such a module have none).
+ * opt_extra_rows() = how many; opt_extra_draw() adds them with GAME_menu_add_item; opt_extra_select(menu, k) acts on
+ * row k (0-based) when it is chosen. LSW1 build: Show FPS (work/lsw1_levels/src/lsw1_fps.c). */
+int  opt_extra_rows(void) __attribute__((weak));
+void opt_extra_draw(void *menu, u32 alpha) __attribute__((weak));
+void opt_extra_select(void *menu, u32 row) __attribute__((weak));
+static u32 extra_rows(void) { return opt_extra_rows ? (u32)opt_extra_rows() : 0; }
+
 void net_opt_draw_pre(u32 *regs)                 /* regs = the game's call c2e24(menu, "Accept"/"Back", alpha) */
 {
     char *p = GAME_strcpy(opt_label, "Co-op Input Delay: ");
@@ -151,6 +159,7 @@ void net_opt_draw_pre(u32 *regs)                 /* regs = the game's call c2e24
         opt_label[n] = 0;
     }
     GAME_menu_add_item((void *)regs[4], opt_label, regs[6]);
+    if (opt_extra_draw && extra_rows()) opt_extra_draw((void *)regs[4], regs[6]);
 }
 
 void net_opt_update(void *menu)
@@ -166,8 +175,15 @@ void net_opt_update(void *menu)
         }
         return;
     }
-    if (*idx == 2) {
-        *idx = 1; GAME_opt_update(menu); *idx = 2;
+    if (*idx >= 2 && *idx < 2 + extra_rows() && !back) {   /* another module's row */
+        u32 k = *idx;
+        *idx = 7; GAME_opt_update(menu); *idx = k;
+        if (sel) opt_extra_select(menu, k - 2);
+        return;
+    }
+    if (*idx == 2 + extra_rows()) {
+        u32 k = *idx;
+        *idx = 1; GAME_opt_update(menu); *idx = k;
         if (sel && !back && opt_toggled) {           /* Accept committed the edit copy */
             opt_shadow = GAME_opt_coop_delay; opt_shadow_set = 1; opt_toggled = 0;
         }

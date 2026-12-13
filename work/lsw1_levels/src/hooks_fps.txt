@@ -1,0 +1,2 @@
+# Show FPS option and counter (lsw1_fps.c)
+wrap 0x00143f18 -,lsw1_fps_post          # HUD draw: after its call of the menu draw 0xc308c (once per frame in levels, hub, pause)
