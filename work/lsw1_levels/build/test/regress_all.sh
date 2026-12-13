@@ -11,14 +11,14 @@
 #   the viewer behaves differently with a GPU renderer). Pictures in SHOTDIR are read from emulated VRAM, so they are blank
 #   or old except from kits_diner. Bad game memory accesses are logged and listed at the end (PPSSPP_BADMEM=log; =break
 #   makes them stop the test, as crashes). The parts run at the same time, each emulator on its own debugger port and memory
-#   stick: LT_PORT (default 45011) for the sweep, +1 and +2 two lanes of level-end cases, +3 lsw2, +4.. REGR_LANES (default 3)
+#   stick: LT_PORT (default 45011) for the sweep, +1 and +2 two lanes of level-end cases, +3 lsw2, +4.. REGR_LANES (default 4)
 #   lanes of the rest.
 #   With a 1.20.4 emulator (or on Windows) everything runs as before: one emulator at a time, software graphics, real time.
 cd "$(dirname "$0")/../../../.."; P="$PWD"; L="$P/work/lsw1_levels/build/logs"; T="$P/work/lsw1_levels/build/test"; mkdir -p "$L"
 if [ -z "$PY" ]; then [ -x tools/venv/Scripts/python.exe ] && PY="$P/tools/venv/Scripts/python.exe" || PY="$P/tools/venv-mac/bin/python"; fi
 export PYTHONIOENCODING=utf-8 SHOTDIR="${SHOTDIR:-$T/shots}"; mkdir -p "$SHOTDIR"
 PARTS="${*:-sweep ends lsw2 rest}"   # coop: on request (two emulators; set aside 2026-12-11)
-PORT0=${LT_PORT:-45011}; LANES=${REGR_LANES:-3}
+PORT0=${LT_PORT:-45011}; LANES=${REGR_LANES:-4}
 V2=0
 if [ "$(uname)" = Darwin ]; then
   [ -z "$PPSSPP_HEADLESS" ] && [ -x "$HOME/dev/ppsspp-2.0/build/PPSSPPHeadless" ] && export PPSSPP_HEADLESS="$HOME/dev/ppsspp-2.0/build/PPSSPPHeadless"
