@@ -18,11 +18,14 @@ def ch(c):      # one read of +0x4a..+0xd7d per sample: the fields of one moment
 # while it stands, then exactly the frames wait_frames(3) waits (cpu.runUntilTime). 1.20.4: as before, the game runs on.
 EXACT = 'us' in f.call('cpu.status')
 def hold_game(on):
+    # 2.0 drops a cpu.stepping that arrives while the core is between frames or in the GPU (Core_Break only stops it in the
+    # CPU-running state, with no answer either way), so the request is repeated until cpu.status says it stands
     if not EXACT: return
     f.pausing = on      # the stop is expected (fast.py's crash checks)
-    f._send('cpu.stepping' if on else 'cpu.resume', {}); end = time.wall.time() + 10
+    end = time.wall.time() + 10; again = 0
     while bool(f.call('cpu.status').get('stepping')) != on:
         if time.wall.time() > end: raise RuntimeError('the CPU did not ' + ('stop' if on else 'run on'))
+        if time.wall.time() >= again: f._send('cpu.stepping' if on else 'cpu.resume', {}); again = time.wall.time() + 0.05
         time.wall.sleep(0.005)
     f._last_tick = None
 def frames(n):
